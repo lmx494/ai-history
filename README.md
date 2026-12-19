@@ -1,1 +1,86 @@
-# ai-history
+# ai-history：run 轨迹 → 分步实录与学习草稿（history 槽位零件）
+
+> 一个 DSH 插件 / workflow-engine 零件：把一轮 run 的执行轨迹（`HistoryRunBundle`）
+> 总结成 `HistoryOutput` 草稿——**分步实录 `historyMd`**（AI 自述本轮逐步如何完成的 markdown 文档）、
+> 整体交付说明、摘要、知识卡候选、可选 pack 草稿。
+> **只产草稿：不写正式记忆库、不自动改 pack，`humanReviewed` 恒为 `false`，等人来定稿。**
+
+---
+
+## 一句话
+
+workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"：
+读轨迹、读审查结论、读检索证据，起草这轮 run 发生了什么、AI 一步步是怎么做完的、
+哪些值得沉淀成知识卡。
+
+`historyMd` 的读者有两个：**想复盘这轮 run 的人**，和**要审查这份实录写得对不对的人**——
+所以它只允许基于 bundle 里有记录的内容，禁止脑补过程。
+
+它有两种用法，**同一份代码、同一套铁律**：
+
+1. **独立 DSH 插件**：注册 `ai_history` 工具，agent 可随时调用；
+2. **workflow-engine 的 history 槽位**：检测到 `workflowBus` 时注册 `history` 槽位
+   （`standaloneCapable: true`，能力 `generate_history_artifact`），随工作流流水线一起组装。
+
+## 输入 / 输出
+
+- **输入 `HistoryRunBundle`**：`{ runId, goal, checkpoint, whiteboxDecisionsSummary, stepResults, reviewVerdicts, retrievedEvidence }`。
+  `checkpoint.runId` 必须与 `bundle.runId` 一致（同一 run 的快照，防串 run）。
+- **输出 `HistoryOutput`**：`{ runId, overallGuideMd, historyMd, summary, memoryCandidates[], packDraft?, humanReviewed: false }`。
+  - `historyMd`：分步实录 markdown，固定章节结构（结论 / 目标与决策 / 分步实录 / 审查结论 / 证据与来源 / 遗留问题）；
+  - 每张知识卡强制 `origin: 'ai_history'`、`status: 'candidate'`、`human_reviewed: false`。
+
+## 铁律（fail-closed，违反即抛错）
+
+- **只基于证据**：知识卡的 `source` 必须是检索证据的 `source` 原值，
+  或审查 finding 的 `review:<reviewId>#<findingId>`；`evidence` 必须是该来源原文的连续片段。
+  伪造来源、编造引文 → `ERR_HISTORY_UNTRACEABLE_CANDIDATE`。
+- **无来源不产候选**：没有可用证据/finding 时 `memoryCandidates` 必须为空，否则 `ERR_HISTORY_NO_SOURCE_CANDIDATE`。
+- **占位不进场**：`TBD`/`待定`/`待确认` 等占位来源和占位 finding msg 既不进提示词也不能成为候选来源。
+- **只产草稿**：`humanReviewed`/`human_reviewed` 写 `true`、`status` 非 `candidate`、`origin` 非 `ai_history` 一律拒绝。
+- **严格 JSON**：模型输出必须是纯 JSON（不接受 markdown 围栏或前后缀文本）。
+- **runId 对账**：输出 `runId` 必须等于输入 `runId`。
+- **historyMd 必填**：缺失或过短（<20 字符）直接被契约校验拒绝。
+
+## 模型调用
+
+网络代码只存在于 `lib/llm.js` 一个出口（OpenAI 兼容 `chat/completions`）：
+
+- **默认**：DSH 内置网关 `http://127.0.0.1:8326/v1`（端口可用 `DSH_OPENAI_GATEWAY_PORT` 覆盖），
+  API key 依次取 `DSH_OPENAI_GATEWAY_API_KEY` 环境变量 → `config.apiKey` → `~/.dsh/openai-gateway/api-key`。
+- **注入**：`config.chat`（函数）优先级最高，测试与 workflow-engine 嵌入场景用它整体替换。
+- **关闭**：`config.gateway: false` 且未注入 `chat` 时 fail-closed（`ERR_HISTORY_NO_CHAT`），适合无网络环境。
+
+可配项：`historyModel`（默认 `qodercn/q37fmodel`）、`baseUrl`、`apiKeyFile`、`apiKey`、`historyTimeoutMs`（默认 180s）。
+
+## 配置（cordis.patch.yml）
+
+```yaml
+- insert:
+    - id: ai-history
+      name: 'ai-history'
+      config:
+        enabled: true
+        # historyModel: 'qodercn/q37fmodel'
+        # baseUrl: 'http://127.0.0.1:8326/v1'
+        # gateway: false
+```
+
+## 已知边界（如实说明）
+
+- `overallGuideMd`/`historyMd`/`summary`/`packDraft` **没有来源核验**——只有知识卡做了可溯源检查；
+  这几块的质量靠 `humanReviewed: false` 挡在人审之前。`historyMd` 的防编造靠提示词约束
+  （"只写 bundle 里有记录的内容"），不是机械校验。
+- 证据引文允许引用证据的 `title`（提示词里展示过的原文），引用标题不等于引用正文，人工审核时留意。
+- `@lmx-ecosystem/contracts` 是本仓库的同级私有包（未发布 npm）：优先按包名解析，
+  失败时回退到相对路径 `../contracts/src/index.js`。**独立分发前需要先解决这个依赖**
+  （发布 contracts 或 vendor 进本包）。
+- ai-history 槽位 adapter 仅在宿主以第二个参数传入 `signal` 时透传；宿主未传时无法取消在途模型调用。
+
+## 开发
+
+```bash
+npm test   # node test/run.mjs，35 项离线测试，模型调用全部 mock，零网络
+```
+
+契约字段/校验的唯一事实源是 `@lmx-ecosystem/contracts`，本插件不另造同义字段。

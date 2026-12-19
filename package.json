@@ -1,0 +1,53 @@
+{
+  "name": "dsh-ai-history",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/*.js": "./lib/*.js",
+    "./lib/*": "./lib/*.js"
+  },
+  "description": "dsh-ai-history — ai-history：DSH 插件 / workflow-engine history 槽位零件：基于 HistoryRunBundle 生成 HistoryOutput 草稿（分步实录 historyMd + 知识卡草稿，不写正式记忆库、不自动改 pack）",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lmx494/ai-history.git"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "workflow-engine",
+    "ai-history",
+    "history",
+    "memory",
+    "llm"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "workflowSlot": {
+    "id": "ai-history",
+    "slot": "history",
+    "standaloneCapable": true,
+    "capabilities": [
+      "generate_history_artifact"
+    ],
+    "entryPath": "index.js"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md"
+  ],
+  "scripts": {
+    "test": "node test/run.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {}
+}
