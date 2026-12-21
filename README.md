@@ -18,9 +18,15 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 
 它有两种用法，**同一份代码、同一套铁律**：
 
-1. **独立 DSH 插件**：注册 `ai_history` 工具，agent 可随时调用；
+1. **独立 DSH 插件**：注册 `ai_history` 工具与 `/h` 命令，agent 或用户可随时调用；
 2. **workflow-engine 的 history 槽位**：检测到 `workflowBus` 时注册 `history` 槽位
-   （`standaloneCapable: true`，能力 `generate_history_artifact`），随工作流流水线一起组装。
+   （`standaloneCapable: true`，能力 `generate_history_artifact`），在 `/srh`、`/wsrh`
+   这类带 `h` 的命令里作为门禁之后的尾段被调用；不带 `h` 的命令（`/sr`、`/wsr`）不会触发它。
+
+在生态里，本仓库是流水线最后一步的 `history` 零件：检索来自 [dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains)、
+规划来自 [whitebox-workflow](https://github.com/lmx494/white_box-work)、审查来自 [dsh-ai-review](https://github.com/lmx494/dsh-ai-review)，
+而把它们按顺序接起来的润滑层是 [workflow-engine](https://github.com/lmx494/workflow_engine)。每个零件都能单独安装使用，
+装齐后才会在同一命令里协作——实录只基于本次 run 的真实轨迹，不编造过程。
 
 ## 输入 / 输出
 
@@ -51,7 +57,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 - **注入**：`config.chat`（函数）优先级最高，测试与 workflow-engine 嵌入场景用它整体替换。
 - **关闭**：`config.gateway: false` 且未注入 `chat` 时 fail-closed（`ERR_HISTORY_NO_CHAT`），适合无网络环境。
 
-可配项：`historyModel`（默认 `qodercn/q37fmodel`）、`baseUrl`、`apiKeyFile`、`apiKey`、`historyTimeoutMs`（默认 180s）。
+可配项：`historyModel`（默认 `deepseek-account/deepseek-flash`）、`baseUrl`、`apiKeyFile`、`apiKey`、`historyTimeoutMs`（默认 180s）。
 
 ## 配置（cordis.patch.yml）
 
@@ -61,7 +67,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
       name: 'ai-history'
       config:
         enabled: true
-        # historyModel: 'qodercn/q37fmodel'
+        # historyModel: 'deepseek-account/deepseek-flash'
         # baseUrl: 'http://127.0.0.1:8326/v1'
         # gateway: false
 ```
@@ -93,7 +99,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 ## 开发
 
 ```bash
-npm test   # node test/run.mjs，35 项离线测试，模型调用全部 mock，零网络
+npm test   # node test/run.mjs，40 项离线测试，模型调用全部 mock，零网络
 ```
 
 契约字段/校验内置于 `lib/contracts.js`，与 `@lmx-ecosystem/contracts` 的规范保持一致；

@@ -23,9 +23,12 @@ records; no imagined process.
 
 It has two usages, **one codebase and the same hard rules**:
 
-1. **Standalone DSH plugin**: registers the `ai_history` tool, callable by an agent at any time;
+1. **Standalone DSH plugin**: registers the `ai_history` tool and the `/h` command, callable at any time;
 2. **workflow-engine `history` slot**: when `workflowBus` is detected, registers the `history` slot
-   (`standaloneCapable: true`, capability `generate_history_artifact`) as part of the pipeline.
+   (`standaloneCapable: true`, capability `generate_history_artifact`) as the optional tail after the gate
+   for `*h` commands (`/srh`, `/wsrh`); commands without `h` (`/sr`, `/wsr`) never trigger it.
+
+In the ecosystem this repository is the `history` part: retrieval comes from [dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains), planning from [whitebox-workflow](https://github.com/lmx494/white_box-work), review from [dsh-ai-review](https://github.com/lmx494/dsh-ai-review), and the lubricant layer that wires them in order is [workflow-engine](https://github.com/lmx494/workflow_engine). Every part installs and works standalone; install them together to get one verifiable pipeline.
 
 ## Input / output
 
@@ -63,7 +66,7 @@ Network code lives in exactly one place: `lib/llm.js` (OpenAI-compatible `chat/c
 - **Disabled**: with `config.gateway: false` and no injected `chat`, the plugin fails closed
   (`ERR_HISTORY_NO_CHAT`), suitable for offline environments.
 
-Options: `historyModel` (default `qodercn/q37fmodel`), `baseUrl`, `apiKeyFile`, `apiKey`,
+Options: `historyModel` (default `deepseek-account/deepseek-flash`), `baseUrl`, `apiKeyFile`, `apiKey`,
 `historyTimeoutMs` (default 180s).
 
 ## Configuration (`cordis.patch.yml`)
@@ -74,7 +77,7 @@ Options: `historyModel` (default `qodercn/q37fmodel`), `baseUrl`, `apiKeyFile`, 
       name: 'ai-history'
       config:
         enabled: true
-        # historyModel: 'qodercn/q37fmodel'
+        # historyModel: 'deepseek-account/deepseek-flash'
         # baseUrl: 'http://127.0.0.1:8326/v1'
         # gateway: false
 ```
@@ -97,7 +100,7 @@ Options: `historyModel` (default `qodercn/q37fmodel`), `baseUrl`, `apiKeyFile`, 
 ## Development
 
 ```bash
-npm test   # node test/run.mjs — 35 offline tests, all model calls mocked, zero network
+npm test   # node test/run.mjs — 40 offline tests, all model calls mocked, zero network
 ```
 
 Contract fields and validation are vendored in `lib/contracts.js`, kept in sync with the

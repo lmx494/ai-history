@@ -4,7 +4,7 @@
       config:
         enabled: true
         # 可选：模型调用配置（均有默认值，按需覆盖）
-        # historyModel: 'qodercn/q37fmodel'   # history 使用的模型（provider/model 或裸名，取决于端点）
+        # historyModel: 'deepseek-account/deepseek-flash'   # history 使用的模型（provider/model 或裸名，取决于端点）
         # baseUrl: 'http://127.0.0.1:8326/v1'  # OpenAI 兼容端点；默认 DSH 内置网关
         # historyTimeoutMs: 180000
         # gateway: false                  # 置 false 且不注入 chat 时 fail-closed（ERR_HISTORY_NO_CHAT）
