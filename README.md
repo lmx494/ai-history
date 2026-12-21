@@ -66,15 +66,28 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
         # gateway: false
 ```
 
+## /h 人命令
+
+在 Cordis 宿主已安装 `@deepseek-ai/dsh-commands` 时，ai-history 注册 `/h` 人命令：
+
+- 输入：`/h [<runId 或任意说明文本>]`（可选，默认生成 `ai-history-<时间戳>`）
+- 行为：使用当前配置（`config.chat` 或内置网关）生成一份 `HistoryOutput` 草稿，并返回文本摘要（`runId`、`summary`、`historyMd` 长度、`memoryCandidates` 数量、`packDraft` 等）。
+- 限制：未安装 `@deepseek-ai/dsh-commands` 时自动跳过注册（fail-open），不影响 `ai_history` 工具与 history 槽位。
+
+```text
+/h
+/h run-20261217-abc
+/h 本轮实现 ai-history /h 命令
+```
+
 ## 已知边界（如实说明）
 
 - `overallGuideMd`/`historyMd`/`summary`/`packDraft` **没有来源核验**——只有知识卡做了可溯源检查；
   这几块的质量靠 `humanReviewed: false` 挡在人审之前。`historyMd` 的防编造靠提示词约束
   （"只写 bundle 里有记录的内容"），不是机械校验。
 - 证据引文允许引用证据的 `title`（提示词里展示过的原文），引用标题不等于引用正文，人工审核时留意。
-- `@lmx-ecosystem/contracts` 是本仓库的同级私有包（未发布 npm）：优先按包名解析，
-  失败时回退到相对路径 `../contracts/src/index.js`。**独立分发前需要先解决这个依赖**
-  （发布 contracts 或 vendor 进本包）。
+- 本插件零运行时依赖：HistoryOutput / 知识卡草稿的契约校验内置在 `lib/contracts.js`
+  （与 `@lmx-ecosystem/contracts` 规范保持一致，规范变更需手动同步）。
 - ai-history 槽位 adapter 仅在宿主以第二个参数传入 `signal` 时透传；宿主未传时无法取消在途模型调用。
 
 ## 开发
@@ -83,4 +96,15 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 npm test   # node test/run.mjs，35 项离线测试，模型调用全部 mock，零网络
 ```
 
-契约字段/校验的唯一事实源是 `@lmx-ecosystem/contracts`，本插件不另造同义字段。
+契约字段/校验内置于 `lib/contracts.js`，与 `@lmx-ecosystem/contracts` 的规范保持一致；
+插件间靠数据格式连接，不共享代码。
+
+## DSH Plugin 收录
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
+安装：
+
+```bash
+dsh plugin --profile web add dsh-ai-history
+```

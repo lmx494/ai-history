@@ -541,6 +541,177 @@ t('apply 注册 ai_history 工具，并 fail-open 注册 history 槽位', async 
   assert.equal(parsed.memoryCandidates[0].human_reviewed, false);
 });
 
+// ---------- 9.5 /h 人命令注册与处理 ----------
+t('apply 注册 /h 人命令（fail-open，commands 可用时）', async () => {
+  const registrations = [];
+  const ctx = {
+    logger: { warn() {} },
+    tools: {
+      register() {
+        return () => {};
+      },
+    },
+    effect(fn) {
+      const d = fn();
+      return () => d?.();
+    },
+    inject(deps, cb) {
+      if (!deps.includes('commands')) return;
+      cb({
+        effect: (fn) => fn(),
+        commands: {
+          register(def) {
+            registrations.push(def);
+            return () => {};
+          },
+        },
+        logger: ctx.logger,
+      });
+    },
+  };
+
+  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput()) });
+
+  assert.equal(registrations.length, 1);
+  const def = registrations[0];
+  assert.equal(def.name, 'h');
+  assert.equal(def.input.hint, '[<runId 或任意说明文本>]');
+  assert.equal(def.input.attachments, false);
+  assert.equal(typeof def.handler, 'function');
+});
+
+t('/h 无输入文本：生成草稿并返回成功摘要', async () => {
+  const registrations = [];
+  const ctx = {
+    logger: { warn() {} },
+    tools: {
+      register() {
+        return () => {};
+      },
+    },
+    effect(fn) {
+      const d = fn();
+      return () => d?.();
+    },
+    inject(deps, cb) {
+      if (!deps.includes('commands')) return;
+      cb({
+        effect: (fn) => fn(),
+        commands: {
+          register(def) {
+            registrations.push(def);
+            return () => {};
+          },
+        },
+        logger: ctx.logger,
+      });
+    },
+  };
+
+  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput({ memoryCandidates: [] })) });
+
+  const def = registrations[0];
+  const result = await def.handler({ rawInput: RUN_ID, signal: { aborted: false } });
+  assert.equal(result.kind, 'success');
+  assert.match(result.text, /runId:/);
+  assert.match(result.text, /summary:/);
+});
+
+t('/h 文本文本作为 runId：生成对应 runId 的草稿', async () => {
+  const registrations = [];
+  const ctx = {
+    logger: { warn() {} },
+    tools: {
+      register() {
+        return () => {};
+      },
+    },
+    effect(fn) {
+      const d = fn();
+      return () => d?.();
+    },
+    inject(deps, cb) {
+      if (!deps.includes('commands')) return;
+      cb({
+        effect: (fn) => fn(),
+        commands: {
+          register(def) {
+            registrations.push(def);
+            return () => {};
+          },
+        },
+        logger: ctx.logger,
+      });
+    },
+  };
+
+  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput({ memoryCandidates: [] })) });
+
+  const def = registrations[0];
+  const result = await def.handler({ rawInput: 'run-20261217-abc', signal: { aborted: false } });
+  assert.equal(result.kind, 'success');
+  assert.match(result.text, /run-20261217-abc/);
+});
+
+t('/h 命令处理器返回 error kind 时生成失败文本', async () => {
+  const registrations = [];
+  const ctx = {
+    logger: { warn() {} },
+    tools: {
+      register() {
+        return () => {};
+      },
+    },
+    effect(fn) {
+      const d = fn();
+      return () => d?.();
+    },
+    inject(deps, cb) {
+      if (!deps.includes('commands')) return;
+      cb({
+        effect: (fn) => fn(),
+        commands: {
+          register(def) {
+            registrations.push(def);
+            return () => {};
+          },
+        },
+        logger: ctx.logger,
+      });
+    },
+  };
+
+  // chat 抛错 → 生成失败 → error 结果
+  apply(ctx, { enabled: true, chat: async () => { throw new Error('network down'); } });
+
+  const def = registrations[0];
+  const result = await def.handler({ rawInput: '', signal: { aborted: false } });
+  assert.equal(result.kind, 'error');
+  assert.match(result.text, /ai-history \/h 失败/);
+});
+
+t('apply 在无 commands 的宿主上 fail-open（不注册 /h）', async () => {
+  const registrations = [];
+  const ctx = {
+    logger: { warn() {} },
+    tools: {
+      register() {
+        return () => {};
+      },
+    },
+    effect(fn) {
+      const d = fn();
+      return () => d?.();
+    },
+    inject() {
+      throw new Error('commands 不可用');
+    },
+  };
+
+  assert.doesNotThrow(() => apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput()) }));
+  assert.equal(registrations.length, 0);
+});
+
 t('apply 在无 workflowBus 的宿主上 fail-open（工具仍可用）', async () => {
   const tools = [];
   const ctx = {

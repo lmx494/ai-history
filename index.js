@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { generateHistoryArtifact, createCandidatePushService } from './lib/history.js';
 import { toLosslessJson } from './lib/contracts.js';
 import { createGatewayChat } from './lib/llm.js';
+import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand';
 
 const require = createRequire(import.meta.url);
 const PKG = require('./package.json');
@@ -77,7 +78,7 @@ function makeHistoryTool(cfg) {
     description:
       'ai-history：接收 HistoryRunBundle，生成 HistoryOutput 草稿（整体交付说明、分步实录 historyMd、摘要、知识卡草稿、可选 pack 草稿）。' +
       'historyMd 是 AI 自述本轮 run 逐步如何完成的 markdown 实录，供人学习与复核；只产草稿，不写正式记忆库、不自动改 pack；' +
-      '输出必须通过 contracts validateHistoryOutput()，失败 fail-closed。' +
+      '输出必须通过 HistoryOutput 契约校验（lib/contracts.js），失败 fail-closed。' +
       '模型调用优先用 config.chat 注入，未注入时走内置网关（baseUrl/historyModel 可配）。',
     parameters: {
       type: 'object',
@@ -200,6 +201,73 @@ export function apply(ctx, config) {
     });
   } catch (e) {
     ctx.logger?.warn?.(`[ai-history] 注入 workflowBus 失败（已跳过）：${String(e?.message || e)}`);
+  }
+
+  // 3) /h 人命令：触发 ai-history 生成本轮 run 实录与学习草稿（fail-open，未安装 commands 时跳过）
+  try {
+    ctx.inject(['commands'], (scoped) => {
+      if (
+        !scoped ||
+        typeof scoped.effect !== 'function' ||
+        scoped.commands == null ||
+        typeof scoped.commands.register !== 'function'
+      ) {
+        return;
+      }
+      scoped.effect(() => {
+        const dispose = scoped.commands.register({
+          definitionId: CommandDefinitionId('@deepseek-ai/dsh-ai-history'),
+          name: 'h',
+          description: 'ai-history：触发本轮 run 生成历史实录与学习草稿（HistoryOutput）',
+          input: {
+            hint: '[<runId 或任意说明文本>]',
+            attachments: false,
+          },
+          handler: async (invocation) => executeHistoryCommand(invocation, cfg),
+        });
+        return () => {
+          try {
+            dispose?.();
+          } catch {
+            /* ignore dispose error */
+          }
+        };
+      }, 'ai-history: /h command');
+    });
+  } catch (e) {
+    ctx.logger?.warn?.(`[ai-history] 注入 commands 失败（已跳过）：${String(e?.message || e)}`);
+  }
+}
+
+/** 执行 /h 人命令：用本轮上下文生成 ai-history 草稿并返回文本摘要。 */
+async function executeHistoryCommand(invocation, cfg) {
+  const { rawInput, agent } = invocation ?? {};
+  const text = rawInput?.trim() ?? '';
+  const runId = text.length > 0 ? text : `ai-history-${Date.now()}`;
+  const bundle = {
+    runId,
+    goal: `ai-history /h 命令触发：${text || '（未填写）'}`,
+    checkpoint: { runId, goal: text || '(未填写)' },
+    whiteboxDecisionsSummary: [],
+    stepResults: [],
+    reviewVerdicts: [],
+    retrievedEvidence: [],
+  };
+  try {
+    const output = await generateHistoryArtifact(bundle, {
+      chat: resolveChat(cfg),
+      signal: invocation?.signal,
+    });
+    return {
+      kind: 'success',
+      text: viewOf(output),
+      sourceEventSeq: undefined,
+    };
+  } catch (e) {
+    return {
+      kind: 'error',
+      text: `ai-history /h 失败：${String(e?.message || e)}`,
+    };
   }
 }
 

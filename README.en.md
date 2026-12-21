@@ -87,10 +87,9 @@ Options: `historyModel` (default `qodercn/q37fmodel`), `baseUrl`, `apiKeyFile`, 
   ("only write what the bundle records"), not mechanical checks.
 - Evidence quotes may cite an evidence `title` (shown in the prompt). Quoting a title is not the same
   as quoting the body; keep this in mind during manual review.
-- `@lmx-ecosystem/contracts` is a private sibling package of this repository (not published to npm):
-  resolution tries the package name first, then falls back to `../contracts/src/index.js`.
-  **Resolve this dependency before distributing standalone** (publish contracts or vendor it into
-  this package).
+- This plugin has zero runtime dependencies: HistoryOutput / knowledge-card-draft contract
+  validation is vendored in `lib/contracts.js` (kept in sync manually with the
+  `@lmx-ecosystem/contracts` spec).
 - The ai-history slot adapter forwards `signal` only when the host passes it as the second argument
   (`adapter.generateHistoryArtifact(bundle, { signal })`). If the host does not pass one, an in-flight
   model call cannot be cancelled on workflow interruption.
@@ -101,5 +100,16 @@ Options: `historyModel` (default `qodercn/q37fmodel`), `baseUrl`, `apiKeyFile`, 
 npm test   # node test/run.mjs — 35 offline tests, all model calls mocked, zero network
 ```
 
-Contract fields and validation have a single source of truth: `@lmx-ecosystem/contracts`.
-This plugin does not define synonymous fields of its own.
+Contract fields and validation are vendored in `lib/contracts.js`, kept in sync with the
+`@lmx-ecosystem/contracts` spec. Plugins connect via data formats, not shared code.
+
+## DSH Plugin Listing
+
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to index this repository
+and display its plugin information on that site.
+
+Install:
+
+```bash
+dsh plugin --profile web add dsh-ai-history
+```

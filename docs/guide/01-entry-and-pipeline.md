@@ -95,7 +95,7 @@
 | 每条 verdict 的 reviewId/verdict/pass/summary，findings 逐条带 `source=review:<id>#<fid>` 提示 | [L300-L325](../../lib/history.js#L300-L325) |
 | 通过 `isUsableEvidence` 的检索证据（title/content/source 原值） | [L327-L341](../../lib/history.js#L327-L341)、[L114-L124](../../lib/history.js#L114-L124) |
 
-**看不见**：bundle 里没进 prompt 的原始字段、checkpoint 全量内容、contracts 校验源码、
+**看不见**：bundle 里没进 prompt 的原始字段、checkpoint 全量内容、契约校验源码（`lib/contracts.js`）、
 finding 的 `evidence` 字段（故意不展示，见 [L202-L203](../../lib/history.js#L202-L203) 注释）、本教材。
 
 > 易误解 1：模型输出的 `memoryCandidates` 不是"建议"，是**待核验的主张**——
@@ -124,7 +124,7 @@ finding 的 `evidence` 字段（故意不展示，见 [L202-L203](../../lib/hist
   占位 source/msg 既不进提示词也不能当候选来源。
 - **finding 可引用口径只有一份**：`reviewFindingRef`（[L136-L141](../../lib/history.js#L136-L141)）
   同时被提示词展示、来源索引、可用 finding 判定三处复用——不会出现"展示了但引用不了"的情况。
-- **`historyMd` 的硬约束只有一条**：契约要求非空字符串 ≥20 字符（contracts `validateHistoryOutput`）。
+- **`historyMd` 的硬约束只有一条**：契约要求非空字符串 ≥20 字符（`lib/contracts.js` 的 `validateHistoryOutput`）。
   章节结构、"不许脑补"都是软约束——模型不听话不会被代码拦，只能靠人审发现。
 
 ---
@@ -156,7 +156,7 @@ finding 的 `evidence` 字段（故意不展示，见 [L202-L203](../../lib/hist
 - **`source` 格式 `review:<reviewId>#<findingId>`**：`reviewFindingRef` 是唯一生成处，三处共用。
 - **槽位/工具/契约三处命名必须一致**：`history` 槽位 ↔ `generateHistoryArtifact` 方法 ↔
   `generate_history_artifact` 能力 ↔ `ai_history` 工具 ↔ `ai_history` origin——
-  contracts 的 `WORKFLOW_SLOTS`/`REQUIRED_ADAPTER_METHOD` 是注册时的硬校验，改一处忘另一处会注册失败。
+  workflow-engine 侧 contracts 的 `WORKFLOW_SLOTS`/`REQUIRED_ADAPTER_METHOD` 是注册时的硬校验，改一处忘另一处会注册失败。
 
 ---
 
