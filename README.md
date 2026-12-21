@@ -93,7 +93,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
   （"只写 bundle 里有记录的内容"），不是机械校验。
 - 证据引文允许引用证据的 `title`（提示词里展示过的原文），引用标题不等于引用正文，人工审核时留意。
 - 本插件零运行时依赖：HistoryOutput / 知识卡草稿的契约校验内置在 `lib/contracts.js`
-  （与 `@lmx-ecosystem/contracts` 规范保持一致，规范变更需手动同步）。
+  （与 `@lmxzsa/contracts` 规范保持一致，规范变更需手动同步）。
 - ai-history 槽位 adapter 仅在宿主以第二个参数传入 `signal` 时透传；宿主未传时无法取消在途模型调用。
 
 ## 开发
@@ -102,7 +102,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 npm test   # node test/run.mjs，40 项离线测试，模型调用全部 mock，零网络
 ```
 
-契约字段/校验内置于 `lib/contracts.js`，与 `@lmx-ecosystem/contracts` 的规范保持一致；
+契约字段/校验内置于 `lib/contracts.js`，与 `@lmxzsa/contracts` 的规范保持一致；
 插件间靠数据格式连接，不共享代码。
 
 ## DSH Plugin 收录

@@ -92,7 +92,7 @@ Options: `historyModel` (default `deepseek-account/deepseek-flash`), `baseUrl`, 
   as quoting the body; keep this in mind during manual review.
 - This plugin has zero runtime dependencies: HistoryOutput / knowledge-card-draft contract
   validation is vendored in `lib/contracts.js` (kept in sync manually with the
-  `@lmx-ecosystem/contracts` spec).
+  `@lmxzsa/contracts` spec).
 - The ai-history slot adapter forwards `signal` only when the host passes it as the second argument
   (`adapter.generateHistoryArtifact(bundle, { signal })`). If the host does not pass one, an in-flight
   model call cannot be cancelled on workflow interruption.
@@ -104,7 +104,7 @@ npm test   # node test/run.mjs — 40 offline tests, all model calls mocked, zer
 ```
 
 Contract fields and validation are vendored in `lib/contracts.js`, kept in sync with the
-`@lmx-ecosystem/contracts` spec. Plugins connect via data formats, not shared code.
+`@lmxzsa/contracts` spec. Plugins connect via data formats, not shared code.
 
 ## DSH Plugin Listing
 
