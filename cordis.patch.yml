@@ -1,6 +1,6 @@
 - insert:
     - id: ai-history
-      name: 'ai-history'
+      name: 'dsh-ai-history'
       config:
         enabled: true
         # 可选：模型调用配置（均有默认值，按需覆盖）

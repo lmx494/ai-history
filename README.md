@@ -18,7 +18,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 
 它有两种用法，**同一份代码、同一套铁律**：
 
-1. **独立 DSH 插件**：注册 `ai_history` 工具与 `/h` 命令，agent 或用户可随时调用；
+1. **独立 DSH 插件**：注册 `ai_history` 工具与 `/h` 命令，agent 或用户可随时调用；`/h <路径>` 可把指定文件/目录生成 Markdown interpret 文档，`/h` 不带路径时生成当前会话的 run 实录；
 2. **workflow-engine 的 history 槽位**：检测到 `workflowBus` 时注册 `history` 槽位
    （`standaloneCapable: true`，能力 `generate_history_artifact`），在 `/srh`、`/wsrh`
    这类带 `h` 的命令里作为门禁之后的尾段被调用；不带 `h` 的命令（`/sr`、`/wsr`）不会触发它。
@@ -74,16 +74,57 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 
 ## /h 人命令
 
-在 Cordis 宿主已安装 `@deepseek-ai/dsh-commands` 时，ai-history 注册 `/h` 人命令：
+在 Cordis 宿主已安装 `@deepseek-ai/dsh-commands` 时，ai-history 注册 `/h` 人命令，有两种用法：
 
-- 输入：`/h [<runId 或任意说明文本>]`（可选，默认生成 `ai-history-<时间戳>`）
-- 行为：使用当前配置（`config.chat` 或内置网关）生成一份 `HistoryOutput` 草稿，并返回文本摘要（`runId`、`summary`、`historyMd` 长度、`memoryCandidates` 数量、`packDraft` 等）。
+1. **`/h <文件或目录路径>`：生成 interpret 文档**
+   - 读取目标路径：文件直接读取；目录递归读取文本文件（自动跳过 `node_modules`、`.git`、`dist`、`build` 等目录以及二进制/超大文件），把目录树与文件内容（带行号）交给当前配置的模型；
+   - 生成中文 Markdown interpret 文档：文件目标写入同目录 `<file>.interpret.md`（`demo.js` → `demo.js.interpret.md`）；目录目标写入目录内部 `<dir>/<目录名>.interpret.md`（`demo` → `demo\demo.interpret.md`）；
+   - **命令立即返回**：路径校验和目标读取同步完成，模型生成放到后台（通常需要 1–2 分钟），期间输入框可继续使用；完成后再写入对应 `.interpret.md`；
+   - 若后台生成失败，会写入对应 `.interpret.md.error.txt` 说明错误，且不会覆盖已存在的有效 interpret 文档；
+   - 路径可用引号包裹（成对或粘贴时只带单侧引号也可），也可用相对路径（按当前会话 cwd 解析）；路径不存在、指向二进制文件或空文件时立即返回明确错误，不调用模型，不写文件。
+2. **`/h`（不带路径）：生成当前会话实录**
+   - 读取当前会话最近一个已结束且有模型步骤的轮次，只提取可见 assistant 文本、工具调用与工具结果，构造 `HistoryRunBundle`，再使用当前配置（`config.chat` 或内置网关）生成一份 `HistoryOutput` 草稿，并返回文本摘要（`runId`、`summary`、`historyMd` 长度、`memoryCandidates` 数量、`packDraft` 等）；
+   - 无可用模型步骤时返回明确错误，不调用模型，不生成空草稿；`runId` 始终自动生成为 `ai-history-<时间戳>`。
+
+- 输入方式：直接输入 `/h 路径` 后按一次回车即可执行（`/h` 不声明 `input` 描述符，避免命令标签卡住输入框）；命令会立即在输入框上方显示持久的“AI 正在工作：已开始后台生成 interpret 文档……”状态，由 `client.js` 订阅 `command/executed` 事件后调用 DSH 原生 `conversation.input.for(scope).notify('info', ...)` 实现，在欢迎页(hero)和普通输入框(composer)都可见，专门解决空会话中只有 command 节点、chat 视图未激活导致命令卡片不可见的问题。
 - 限制：未安装 `@deepseek-ai/dsh-commands` 时自动跳过注册（fail-open），不影响 `ai_history` 工具与 history 槽位。
 
+### 按回车后的实际流程
+
+1. 输入 `/h C:\path\to\project`，按一次回车即可，不需要再按第二次。
+2. 命令会立即返回，输入框上方出现持久提示：`AI 正在工作：已开始后台生成 interpret 文档：<输出路径>`；此时输入框可以继续使用，不需要等待。
+3. 模型在后台生成完成后，文件会自动出现在目标文件夹内部：`C:\path\to\project\project.interpret.md`（文件目标则在同目录生成 `<file>.interpret.md`）。不会把整篇文档贴在对话里，也不需要手动保存。
+4. 若后台生成失败，同目录会写入 `<...>.interpret.md.error.txt`，提示中会带出错误信息；已存在的有效 interpret 文档不会被覆盖。
+
+### 与 `/wsrh` 的关系
+
+- `/wsrh` 是 workflow-engine 润滑层注册的命令，流程为 `planner(whitebox) → retriever → executor(agent) → reviewer → gate → history`。
+- 它通过 `history` 槽位调用本插件的 `generateHistoryArtifact`，把本次 run 生成 `historyMd`/整体说明，并落盘到 `.workflow-run/wsr/<runId>.history.md` 和 `.history.json`。
+- `/wsrh` **不会**调用 `/h <路径>` 的 interpret 文档流程，也不接受文件/目录路径参数；`/h <路径>` 是独立的文件/目录 interpret 入口，两者不要混淆。
+
+### 分步记录、interpret 文档与任务交付物的区别
+
+- **`/wsrh` 生成的 `.history.md`（分步记录 / run 实录）**
+  - 来源：workflow-engine 的 history 阶段读取本次 run 的 `HistoryRunBundle`（目标、计划、步骤结果、审查结论、检索证据）后生成。
+  - 内容：记录这次 run **是怎么做的**，包括一句话结论、目标与决策、分步实录、审查结论、证据来源、遗留问题。
+  - 性质：AI 起草的复盘文档，`humanReviewed: false`，不是原始日志；部分内容会被摘要或截断，不是无损记录。
+  - 落盘：`.workflow-run/wsr/<runId>.history.md` 和 `.history.json`。
+  - 作用：供人复盘或审查本次 run；不替代任务本身产出的代码、README 等交付物。
+- **`/h <路径>` 生成的 `.interpret.md`（interpret 文档）**
+  - 来源：读取目标文件或目录快照，交给模型生成 interpret 文档。
+  - 内容：解释目标文件/目录的结构、职责与实现，不是某次 run 的执行记录。
+  - 落盘：文件目标同目录 `<file>.interpret.md`；目录目标内部 `<dir>/<目录名>.interpret.md`。
+  - 作用：供人理解该文件或目录，不依赖 workflow run。
+- **执行阶段生成的实际文件（如 README、代码等）**
+  - 这是 agent 执行任务的结果，是真正的任务交付物。
+  - `.history.md` 只记录“这轮 run 做了什么、怎么做的”，不会替代这些交付物，也不会修改它们。
+
+简单说：**`.history.md` 是“这次 run 的复盘记录”，`.interpret.md` 是“目标文件/目录的说明文档”，执行阶段生成的 README/代码才是“任务的实际交付物”**。
+
 ```text
+/h C:\path\to\file.js
+/h C:\path\to\project
 /h
-/h run-20261217-abc
-/h 本轮实现 ai-history /h 命令
 ```
 
 ## 已知边界（如实说明）
@@ -99,7 +140,7 @@ workflow-engine 跑完一轮多步任务后，ai-history 负责"最后一公里"
 ## 开发
 
 ```bash
-npm test   # node test/run.mjs，40 项离线测试，模型调用全部 mock，零网络
+npm test   # node test/run.mjs，43 项离线测试，模型调用全部 mock，零网络
 ```
 
 契约字段/校验内置于 `lib/contracts.js`，与 `@lmxzsa/contracts` 的规范保持一致；

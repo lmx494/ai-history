@@ -16,12 +16,18 @@
  * 网络代码只存在于 lib/llm.js 一个出口。
  */
 
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { generateHistoryArtifact, createCandidatePushService } from './lib/history.js';
+import { buildHistoryBundleFromEvents, stripOuterQuotes } from './lib/session-bundle.js';
+import {
+  prepareFileInterpretation,
+  finalizeFileInterpretation,
+  writeFileInterpretationError,
+} from './lib/file-interpret.js';
 import { toLosslessJson } from './lib/contracts.js';
 import { createGatewayChat } from './lib/llm.js';
-import { CommandDefinitionId } from '@deepseek-ai/dsh-commands/brand';
 
 const require = createRequire(import.meta.url);
 const PKG = require('./package.json');
@@ -34,6 +40,8 @@ const SLOT_KIND = 'history';
 const CAPABILITIES = ['generate_history_artifact'];
 
 const GATEWAY_KEYS = ['baseUrl', 'apiKeyFile', 'apiKey', 'historyModel', 'historyTimeoutMs'];
+// 后台文件解读任务：/h <路径> 立即返回，模型生成在后台完成；供测试等待全部落盘。
+const pendingFileInterpretations = new Set();
 
 function mergeConfig(config) {
   const c = config && typeof config === 'object' ? config : {};
@@ -94,6 +102,19 @@ function makeHistoryTool(cfg) {
     },
     output: {
       schema: { type: 'string', description: 'HistoryOutput 的 JSON 文本（已通过 validateHistoryOutput 校验）' },
+      render: (_args, value, meta) => {
+        if (meta?.error) return [{ type: 'text', text: `ai-history 失败：${meta.error}` }];
+        let parsed;
+        try {
+          parsed = typeof value === 'string' ? JSON.parse(value) : value;
+        } catch {
+          return [{ type: 'text', text: String(value ?? '') }];
+        }
+        return [
+          { type: 'text', text: viewOf(parsed) },
+          { type: 'text', text: JSON.stringify(parsed, null, 2) },
+        ];
+      },
     },
     async execute(args, exec) {
       const output = await generateHistoryArtifact(args?.bundle, {
@@ -101,19 +122,6 @@ function makeHistoryTool(cfg) {
         signal: exec?.signal,
       });
       return JSON.stringify(toLosslessJson(output), null, 2);
-    },
-    render(_args, value, meta) {
-      if (meta?.error) return [{ type: 'text', text: `ai-history 失败：${meta.error}` }];
-      let parsed;
-      try {
-        parsed = typeof value === 'string' ? JSON.parse(value) : value;
-      } catch {
-        return [{ type: 'text', text: String(value ?? '') }];
-      }
-      return [
-        { type: 'text', text: viewOf(parsed) },
-        { type: 'text', text: JSON.stringify(parsed, null, 2) },
-      ];
     },
     presentCall(args) {
       return { title: 'ai-history 生成实录与学习草稿', kind: 'other', rawInput: args };
@@ -215,16 +223,21 @@ export function apply(ctx, config) {
         return;
       }
       scoped.effect(() => {
-        const dispose = scoped.commands.register({
-          definitionId: CommandDefinitionId('@deepseek-ai/dsh-ai-history'),
-          name: 'h',
-          description: 'ai-history：触发本轮 run 生成历史实录与学习草稿（HistoryOutput）',
-          input: {
-            hint: '[<runId 或任意说明文本>]',
-            attachments: false,
-          },
-          handler: async (invocation) => executeHistoryCommand(invocation, cfg),
-        });
+        let dispose;
+        try {
+          dispose = scoped.commands.register({
+            name: 'h',
+            description: 'ai-history：/h <路径> 读取文件或目录并生成 interpret 文档；不带路径时触发生成当前会话实录与学习草稿',
+            input: {
+              hint: '输入文件或目录路径，回车执行；留空回车生成当前会话实录',
+              attachments: false,
+            },
+            handler: async (invocation) => executeHistoryCommand(invocation, cfg, scoped.logger),
+          });
+        } catch (e) {
+          scoped.logger?.warn?.(`[ai-history] /h 命令注册失败：${String(e?.message || e)}`);
+          return () => {};
+        }
         return () => {
           try {
             dispose?.();
@@ -239,21 +252,74 @@ export function apply(ctx, config) {
   }
 }
 
-/** 执行 /h 人命令：用本轮上下文生成 ai-history 草稿并返回文本摘要。 */
-async function executeHistoryCommand(invocation, cfg) {
-  const { rawInput, agent } = invocation ?? {};
-  const text = rawInput?.trim() ?? '';
-  const runId = text.length > 0 ? text : `ai-history-${Date.now()}`;
-  const bundle = {
-    runId,
-    goal: `ai-history /h 命令触发：${text || '（未填写）'}`,
-    checkpoint: { runId, goal: text || '(未填写)' },
-    whiteboxDecisionsSummary: [],
-    stepResults: [],
-    reviewVerdicts: [],
-    retrievedEvidence: [],
-  };
+function invocationCwd(invocation) {
+  const session = invocation?.agent?.session;
+  return (
+    session?.header?.cwd ??
+    session?.cwd ??
+    invocation?.agent?.cwd ??
+    invocation?.cwd ??
+    invocation?.agent?.ctx?.cwd
+  );
+}
+
+/**
+ * 执行 /h 人命令：
+ *   - 带路径：同步校验并读取目标快照，模型生成放到后台，命令立即返回；完成后写入 interpret 文档（文件同目录 `<file>.interpret.md`，目录内部 `<dir>/<目录名>.interpret.md`）；
+ *   - 不带路径：读取当前会话最近已结束轮次的真实步骤，生成 ai-history 实录草稿。
+ */
+async function executeHistoryCommand(invocation, cfg, logger) {
+  const rawInput = typeof invocation?.rawInput === 'string' ? invocation.rawInput : '';
+  const inputPath = stripOuterQuotes(rawInput);
   try {
+    if (inputPath) {
+      const chat = resolveChat(cfg);
+      if (typeof chat !== 'function') {
+        throw new Error('ERR_HISTORY_NO_CHAT: 缺少 deps.chat（模型调用必须依赖注入）');
+      }
+      // 路径校验与读取是同步的，先在这里完成：输入错误立刻返回，不让命令标签卡在后台。
+      const prepared = prepareFileInterpretation(inputPath, invocationCwd(invocation));
+      const job = (async () => {
+        try {
+          const rawResult = await chat(prepared.prompt, { kind: 'file-interpretation' });
+          const result = finalizeFileInterpretation(prepared, rawResult);
+          try {
+            fs.rmSync(`${prepared.outputPath}.error.txt`, { force: true });
+          } catch {
+            /* ignore cleanup error */
+          }
+          logger?.info?.(`[ai-history] /h 已生成 interpret 文档：${result.outputPath}（${result.chars} 字符）`);
+          return result;
+        } catch (error) {
+          try {
+            writeFileInterpretationError(prepared, error);
+          } catch {
+            /* ignore error-file failure */
+          }
+          logger?.warn?.(`[ai-history] /h 后台生成失败：${String(error?.message || error)}`);
+          return null;
+        }
+      })();
+      pendingFileInterpretations.add(job);
+      void job.finally(() => pendingFileInterpretations.delete(job));
+      return {
+        kind: 'success',
+        text:
+          `已开始后台生成 interpret 文档：${prepared.outputPath}\n` +
+          `目标：${prepared.snapshot.target}（${prepared.snapshot.kind === 'directory' ? '目录' : '文件'}）\n` +
+          `读取文本文件：${prepared.snapshot.files.length} 个\n` +
+          `模型生成通常需要 1–2 分钟；完成后会自动写入该文件，期间可继续操作。\n` +
+          `若生成失败，会写入 ${prepared.outputPath}.error.txt（不会覆盖已有的 interpret 文档）。`,
+        sourceEventSeq: undefined,
+      };
+    }
+    const session = invocation?.agent?.session;
+    const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : null;
+    // 用户输入只作为可选目标说明；runId 始终使用安全生成值，避免引号/路径导致 runId 不一致。
+    const bundle = buildHistoryBundleFromEvents(events, {
+      runId: `ai-history-${Date.now()}`,
+      text: rawInput,
+    });
     const output = await generateHistoryArtifact(bundle, {
       chat: resolveChat(cfg),
       signal: invocation?.signal,
@@ -268,6 +334,13 @@ async function executeHistoryCommand(invocation, cfg) {
       kind: 'error',
       text: `ai-history /h 失败：${String(e?.message || e)}`,
     };
+  }
+}
+
+/** 等待所有后台文件解读任务结束（测试/关机清理用）。 */
+export async function waitForPendingFileInterpretations() {
+  while (pendingFileInterpretations.size > 0) {
+    await Promise.allSettled([...pendingFileInterpretations]);
   }
 }
 

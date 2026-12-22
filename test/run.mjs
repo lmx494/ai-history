@@ -2,6 +2,10 @@
 // 注意：所有异步断言必须 await（记忆教训：异步断言未 await 导致假通过）。
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
 import {
   generateHistoryArtifact,
   parseHistoryOutput,
@@ -11,7 +15,8 @@ import {
   createCandidatePushService,
 } from '../lib/history.js';
 import { validateHistoryOutput } from '../lib/contracts.js';
-import { apply } from '../index.js';
+import { apply, waitForPendingFileInterpretations } from '../index.js';
+import { stripOuterQuotes } from '../lib/session-bundle.js';
 
 let passed = 0;
 let failed = 0;
@@ -542,7 +547,7 @@ t('apply 注册 ai_history 工具，并 fail-open 注册 history 槽位', async 
 });
 
 // ---------- 9.5 /h 人命令注册与处理 ----------
-t('apply 注册 /h 人命令（fail-open，commands 可用时）', async () => {
+function makeCommandCtx(chat) {
   const registrations = [];
   const ctx = {
     logger: { warn() {} },
@@ -569,125 +574,281 @@ t('apply 注册 /h 人命令（fail-open，commands 可用时）', async () => {
       });
     },
   };
+  apply(ctx, { enabled: true, chat });
+  return registrations[0];
+}
 
-  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput()) });
+function makeSessionEvents({ userText = '实现功能', assistantText = '已完成功能', turn = 1, ended = true } = {}) {
+  const events = [
+    { type: 'turn/start', data: { turn } },
+    { type: 'user/message', data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: userText }] } },
+    { type: 'user/message', data: { role: 'user', source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: '系统提示应忽略' }] } },
+    { type: 'step/start', data: { turn, step: 1 } },
+    { type: 'request/context', data: { provider: 'op', model: 'test-model' } },
+    { type: 'assistant/message', data: { turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: assistantText }] } } },
+    {
+      type: 'tool/call',
+      data: { turn, step: 1, callId: 'call-1', name: 'read', arguments: '{"file_path":"index.js"}' },
+    },
+    {
+      type: 'tool/result',
+      data: { turn, step: 1, message: { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: '文件内容片段' }] } },
+    },
+    { type: 'step/end', data: { turn, step: 1 } },
+  ];
+  if (ended) events.push({ type: 'turn/end', data: { turn, reason: { kind: 'completed' } } });
+  return events;
+}
 
-  assert.equal(registrations.length, 1);
-  const def = registrations[0];
+function makeChat(extractRunId) {
+  let prompt = '';
+  const chat = async (p) => {
+    prompt = p;
+    const runId = extractRunId(p);
+    return JSON.stringify(
+      makeOutput({
+        runId,
+        historyMd: `# Run 实录：${runId}\n## 一句话结论\n完成测试。\n## 分步实录\n- 测试步骤完成。\n## 审查结论\n无。\n## 证据与来源\n无。\n## 遗留问题\n无。`,
+        memoryCandidates: [],
+      }),
+    );
+  };
+  return { chat, getPrompt: () => prompt };
+}
+
+t('apply 注册 /h 带路径输入命令（路径文件解读，fail-open，commands 可用时）', async () => {
+  const def = makeCommandCtx(async () => JSON.stringify(makeOutput()));
+
   assert.equal(def.name, 'h');
-  assert.equal(def.input.hint, '[<runId 或任意说明文本>]');
-  assert.equal(def.input.attachments, false);
+  // /h 需要接收文件/目录路径，必须声明 input：客户端输入 /h 空格 后进入命令标签，
+  // 输入路径再按回车执行；不声明 input 时带路径的 /h 会被当普通消息发给模型。
+  assert.equal(def.input?.attachments, false);
+  assert.match(def.input?.hint || '', /路径/);
+  assert.match(def.input?.hint || '', /回车/);
+  assert.match(def.description, /interpret/);
   assert.equal(typeof def.handler, 'function');
 });
 
-t('/h 无输入文本：生成草稿并返回成功摘要', async () => {
-  const registrations = [];
-  const ctx = {
-    logger: { warn() {} },
-    tools: {
-      register() {
-        return () => {};
-      },
-    },
-    effect(fn) {
-      const d = fn();
-      return () => d?.();
-    },
-    inject(deps, cb) {
-      if (!deps.includes('commands')) return;
-      cb({
-        effect: (fn) => fn(),
-        commands: {
-          register(def) {
-            registrations.push(def);
-            return () => {};
-          },
-        },
-        logger: ctx.logger,
-      });
-    },
-  };
-
-  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput({ memoryCandidates: [] })) });
-
-  const def = registrations[0];
-  const result = await def.handler({ rawInput: RUN_ID, signal: { aborted: false } });
+t('/h 裸命令：读取当前会话最近已结束轮次的步骤生成实录', async () => {
+  const mock = makeChat((p) => p.match(/^- runId: (.+)$/m)?.[1]?.trim());
+  const def = makeCommandCtx(mock.chat);
+  const events = [
+    ...makeSessionEvents({ userText: '旧步骤目标', assistantText: '旧步骤已完成', turn: 1, ended: true }),
+    ...makeSessionEvents({ userText: '未结束目标', assistantText: '未结束步骤内容', turn: 2, ended: false }),
+  ];
+  const result = await def.handler({
+    rawInput: '',
+    signal: { aborted: false },
+    agent: { session: { snapshotEvents: () => events } },
+  });
   assert.equal(result.kind, 'success');
-  assert.match(result.text, /runId:/);
+  assert.match(result.text, /runId: ai-history-/);
   assert.match(result.text, /summary:/);
+  assert.match(mock.getPrompt(), /旧步骤目标/);
+  assert.match(mock.getPrompt(), /旧步骤已完成/);
+  assert.match(mock.getPrompt(), /工具调用.*read/);
+  assert.doesNotMatch(mock.getPrompt(), /未结束步骤内容/);
+  assert.doesNotMatch(mock.getPrompt(), /系统提示应忽略/);
 });
 
-t('/h 文本文本作为 runId：生成对应 runId 的草稿', async () => {
-  const registrations = [];
-  const ctx = {
-    logger: { warn() {} },
-    tools: {
-      register() {
-        return () => {};
-      },
-    },
-    effect(fn) {
-      const d = fn();
-      return () => d?.();
-    },
-    inject(deps, cb) {
-      if (!deps.includes('commands')) return;
-      cb({
-        effect: (fn) => fn(),
-        commands: {
-          register(def) {
-            registrations.push(def);
-            return () => {};
-          },
-        },
-        logger: ctx.logger,
-      });
-    },
-  };
+t('stripOuterQuotes 兼容单侧尾部引号（用户从终端/资源管理器粘贴路径）', async () => {
+  assert.equal(stripOuterQuotes(' "C:\\tmp\\a.js" '), 'C:\\tmp\\a.js');
+  assert.equal(stripOuterQuotes('C:\\tmp\\a.js"'), 'C:\\tmp\\a.js');
+  assert.equal(stripOuterQuotes('"C:\\tmp\\a.js'), 'C:\\tmp\\a.js');
+  assert.equal(stripOuterQuotes(" C:\\tmp\\a.js' "), 'C:\\tmp\\a.js');
+});
 
-  apply(ctx, { enabled: true, chat: async () => JSON.stringify(makeOutput({ memoryCandidates: [] })) });
+t('/h 带引号文件路径：读取目标文件并生成同名解读 md 文件', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-test-'));
+  try {
+    const target = path.join(dir, 'demo.js');
+    const source = 'export function hello(name) {\n  return `hello ${name}`;\n}\n';
+    fs.writeFileSync(target, source, 'utf8');
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# demo.js interpret\n\n## 概览\n这是一个演示脚本，导出 hello 函数用于生成问候语。\n\n## 关键逻辑\nhello 接收 name 并返回拼接后的问候文本。\n';
+    });
 
-  const def = registrations[0];
-  const result = await def.handler({ rawInput: 'run-20261217-abc', signal: { aborted: false } });
-  assert.equal(result.kind, 'success');
-  assert.match(result.text, /run-20261217-abc/);
+    const result = await def.handler({
+      rawInput: ` "${target}" `,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+
+    const outputPath = `${target}.interpret.md`;
+    assert.equal(result.kind, 'success');
+    assert.match(result.text, /已开始后台生成 interpret 文档/);
+    assert.ok(result.text.includes(outputPath));
+    await waitForPendingFileInterpretations();
+    assert.equal(fs.existsSync(outputPath), true);
+    const doc = fs.readFileSync(outputPath, 'utf8');
+    assert.match(doc, /demo\.js interpret/);
+    assert.match(doc, /hello/);
+    assert.match(seenPrompt, /export function hello/);
+    assert.match(seenPrompt, /demo\.js/);
+    // 路径解读走文件解读提示词，不是 run 实录提示词
+    assert.doesNotMatch(seenPrompt, /HistoryOutput/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 文件路径：命令立即返回，模型生成在后台完成后落盘', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-bg-'));
+  try {
+    const target = path.join(dir, 'slow.js');
+    fs.writeFileSync(target, 'export const x = 1;\n', 'utf8');
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let started = false;
+    const def = makeCommandCtx(async () => {
+      started = true;
+      await gate;
+      return '# slow.js interpret\n\n## 概览\nslow.js 导出常量 x，用于测试后台生成不阻塞命令返回。\n';
+    });
+    const before = Date.now();
+    const result = await def.handler({
+      rawInput: target,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    assert.equal(result.kind, 'success');
+    assert.match(result.text, /已开始后台生成 interpret 文档/);
+    assert.ok(Date.now() - before < 1000, 'handler 不应等待模型生成');
+    const outputPath = `${target}.interpret.md`;
+    assert.equal(fs.existsSync(outputPath), false);
+    assert.equal(started, true);
+    release();
+    await waitForPendingFileInterpretations();
+    assert.equal(fs.existsSync(outputPath), true);
+    assert.match(fs.readFileSync(outputPath, 'utf8'), /slow\.js interpret/);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 文件路径：后台生成失败写 error.txt，不覆盖已有解读', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-bgerr-'));
+  try {
+    const target = path.join(dir, 'broken.js');
+    fs.writeFileSync(target, 'export const y = 2;\n', 'utf8');
+    const outputPath = `${target}.interpret.md`;
+    fs.writeFileSync(outputPath, '已有的有效解读内容\n', 'utf8');
+    const def = makeCommandCtx(async () => {
+      throw new Error('network down');
+    });
+    const result = await def.handler({
+      rawInput: target,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    assert.equal(result.kind, 'success');
+    assert.match(result.text, /已开始后台生成 interpret 文档/);
+    await waitForPendingFileInterpretations();
+    assert.equal(fs.readFileSync(outputPath, 'utf8'), '已有的有效解读内容\n');
+    const err = fs.readFileSync(`${outputPath}.error.txt`, 'utf8');
+    assert.match(err, /生成失败/);
+    assert.match(err, /network down/);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录路径：生成目录解读文件并跳过 node_modules 与二进制文件', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-dir-'));
+  try {
+    const project = path.join(dir, 'demo-project');
+    fs.mkdirSync(path.join(project, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(project, 'node_modules', 'dep'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'README.md'), '# Demo Project\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'src', 'index.js'), 'export const answer = 42;\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'node_modules', 'dep', 'index.js'), 'module.exports = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'blob.bin'), Buffer.from([0, 1, 2, 3]));
+    // 已有生成物（旧版 .解读.md 与新版 .interpret.md）不得被再次读入提示词
+    fs.writeFileSync(path.join(project, 'demo-project.解读.md'), '# 旧版生成物\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'demo-project.interpret.md'), '# 旧版 interpret 生成物\n', 'utf8');
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# demo-project interpret\n\n## 概览\n这是一个演示项目，包含 README 与 src/index.js。\n\n## 结构与职责\n- README.md 说明项目用途\n- src/index.js 导出 answer 常量\n';
+    });
+
+    const result = await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+
+    const outputPath = path.join(project, 'demo-project.interpret.md');
+    assert.equal(result.kind, 'success');
+    assert.ok(result.text.includes(outputPath));
+    assert.match(result.text, /已开始后台生成 interpret 文档/);
+    await waitForPendingFileInterpretations();
+    assert.equal(fs.existsSync(outputPath), true);
+    assert.match(fs.readFileSync(outputPath, 'utf8'), /demo-project interpret/);
+    assert.match(seenPrompt, /README\.md/);
+    assert.match(seenPrompt, /export const answer = 42/);
+    assert.doesNotMatch(seenPrompt, /module\.exports = 1/);
+    assert.doesNotMatch(seenPrompt, /blob\.bin/);
+    assert.doesNotMatch(seenPrompt, /旧版生成物/);
+    assert.doesNotMatch(seenPrompt, /旧版 interpret 生成物/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 路径不存在：返回明确错误且不调用模型', async () => {
+  let chatCalls = 0;
+  const def = makeCommandCtx(async () => {
+    chatCalls++;
+    return '# should not happen\n';
+  });
+  const missing = path.join(os.tmpdir(), `ai-history-missing-${Date.now()}`);
+  const result = await def.handler({
+    rawInput: `"${missing}"`,
+    signal: { aborted: false },
+    agent: { session: { snapshotEvents: () => [] } },
+  });
+  assert.equal(result.kind, 'error');
+  assert.match(result.text, /路径不存在/);
+  assert.equal(chatCalls, 0);
 });
 
 t('/h 命令处理器返回 error kind 时生成失败文本', async () => {
-  const registrations = [];
-  const ctx = {
-    logger: { warn() {} },
-    tools: {
-      register() {
-        return () => {};
-      },
-    },
-    effect(fn) {
-      const d = fn();
-      return () => d?.();
-    },
-    inject(deps, cb) {
-      if (!deps.includes('commands')) return;
-      cb({
-        effect: (fn) => fn(),
-        commands: {
-          register(def) {
-            registrations.push(def);
-            return () => {};
-          },
-        },
-        logger: ctx.logger,
-      });
-    },
-  };
-
   // chat 抛错 → 生成失败 → error 结果
-  apply(ctx, { enabled: true, chat: async () => { throw new Error('network down'); } });
+  const def = makeCommandCtx(async () => {
+    throw new Error('network down');
+  });
 
-  const def = registrations[0];
-  const result = await def.handler({ rawInput: '', signal: { aborted: false } });
+  const result = await def.handler({
+    rawInput: '',
+    signal: { aborted: false },
+    agent: { session: { snapshotEvents: () => makeSessionEvents() } },
+  });
   assert.equal(result.kind, 'error');
   assert.match(result.text, /ai-history \/h 失败/);
+});
+
+t('/h 会话没有任何模型步骤时返回明确错误且不调用模型', async () => {
+  let chatCalls = 0;
+  const def = makeCommandCtx(async () => {
+    chatCalls++;
+    return JSON.stringify(makeOutput({ memoryCandidates: [] }));
+  });
+  const result = await def.handler({
+    rawInput: '',
+    signal: { aborted: false },
+    agent: { session: { snapshotEvents: () => [] } },
+  });
+  assert.equal(result.kind, 'error');
+  assert.match(result.text, /没有可生成实录/);
+  assert.equal(chatCalls, 0);
 });
 
 t('apply 在无 commands 的宿主上 fail-open（不注册 /h）', async () => {
@@ -870,6 +1031,68 @@ t('history adapter 在宿主传入 signal 时透传给 chat', async () => {
   const ctrl = new AbortController();
   const out = await registrations[0].adapter.generateHistoryArtifact(makeBundle(), { signal: ctrl.signal });
   assert.equal(out.runId, RUN_ID);
+});
+
+t('client.js 在 /h 执行后通过原生 composer notice 显示 AI 正在工作并忽略其他命令', async () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  let def;
+  const sandbox = {
+    window: {
+      __ModuleLoader__: {
+        load(d) { def = d; },
+      },
+    },
+    console,
+  };
+  vm.runInNewContext(src, sandbox, { filename: 'client.js' });
+  assert.equal(def.id, 'dsh-ai-history');
+  const plugin = def.factory(function () {
+    throw new Error('client.js 不应再依赖 React 或 slots');
+  });
+  const listeners = {};
+  const notices = [];
+  const conversation = {
+    input: {
+      for(scope) {
+        return {
+          notify(level, text) { notices.push({ level, text, scope }); },
+        };
+      },
+    },
+  };
+  const actx = {
+    get(name) { return name === 'conversation' ? conversation : undefined; },
+  };
+  const sessions = {
+    scope(id) { return actx; },
+  };
+  const ctx = {
+    on(name, fn) { (listeners[name] ||= []).push(fn); },
+    get(name) { return name === 'sessions' ? sessions : undefined; },
+    sessions,
+  };
+  plugin.apply(ctx);
+  assert.deepEqual(Array.from(plugin.inject), ['sessions']);
+  assert.equal(listeners['command/executed']?.length, 1);
+  listeners['command/executed'][0]('session-a', 'h', {
+    kind: 'success',
+    text: '已开始后台生成 interpret 文档：C:\\tmp\\a.interpret.md',
+  });
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].level, 'info');
+  assert.equal(notices[0].scope, actx);
+  assert.match(notices[0].text, /AI 正在工作/);
+  assert.match(notices[0].text, /a\.interpret\.md/);
+  assert.equal(plugin.__test.latest().kind, 'success');
+  assert.match(plugin.__test.latest().text, /a\.interpret\.md/);
+  listeners['command/executed'][0]('session-a', 'other', { kind: 'error', text: 'ignore' });
+  assert.equal(notices.length, 1);
+  assert.match(plugin.__test.latest().text, /a\.interpret\.md/);
+  listeners['command/executed'][0]('session-a', 'h', { kind: 'error', text: 'ai-history /h 失败：路径不存在' });
+  assert.equal(notices.length, 2);
+  assert.equal(notices[1].level, 'info');
+  assert.match(notices[1].text, /路径不存在/);
+  assert.equal(plugin.__test.latest().kind, 'error');
 });
 
 // 逐个 await 执行
