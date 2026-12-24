@@ -2527,6 +2527,15 @@ t('delta：classifyInterpretDelta 满足任一 full 条件即 full，否则 patc
   const compact = classifyInterpretDelta({ ...base, patchCount: 3 });
   assert.equal(compact.mode, 'full');
   assert.equal(compact.compact, true);
+  // 压实与「为什么 full」正交：大改同时补丁已 ≥3 也要压实（否则旧补丁链永远漏清）
+  const compactBig = classifyInterpretDelta({ ...base, patchCount: 3, coreChangedLines: 200 });
+  assert.equal(compactBig.mode, 'full');
+  assert.equal(compactBig.compact, true, '大改同时补丁已 ≥3 也必须压实');
+  assert.ok(compactBig.reasons.some((r) => r.includes('压实')), '压实原因必须写进 reasons');
+  // 基线存在但旁挂 slices 不可读 → 保守重建完整基线，且原因不是「无既有基线」
+  const unreadable = classifyInterpretDelta({ ...base, slicesUnreadable: true });
+  assert.equal(unreadable.mode, 'full');
+  assert.match(unreadable.reasons[0], /slices/);
   // 无基线 / 缺任务前指纹 → 保守 full
   assert.equal(classifyInterpretDelta({ ...base, hasBaseline: false }).mode, 'full');
   assert.equal(classifyInterpretDelta({ ...base, beforeMissing: true }).mode, 'full');
@@ -2672,6 +2681,116 @@ t('delta：deltaSlicesMeta 仅在 full 时携带 coreFingerprint', () => {
   const dPatch = { ...dFull, mode: 'patch' };
   assert.ok(deltaSlicesMeta(dFull, { 'a.js': ['x'] }, 'p').delta.coreFingerprint);
   assert.equal(deltaSlicesMeta(dPatch, { 'a.js': ['x'] }, 'p').delta.coreFingerprint, null);
+});
+
+t('delta：基线 slices 损坏时保守重建完整基线（不误报「无既有基线」），且可复用调用方快照', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-delta-corrupt-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.js'), 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const baselinePath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    fs.writeFileSync(baselinePath, '# 旧基线\n', 'utf8');
+    fs.writeFileSync(`${baselinePath}.slices.json`, '{broken json', 'utf8');
+    const before = snapshotCoreFingerprint(dir);
+    // 基线存在但 slices 损坏 → full，原因如实说明 slices 不可读
+    const plan = decideInterpretOutput({ workspace: dir, baselinePath, beforeFingerprint: before, draftText: makeTaskDoc() });
+    assert.equal(plan.decision.mode, 'full');
+    assert.match(plan.decision.reasons[0], /slices/);
+    assert.equal(plan.finalPath, baselinePath);
+    // 形状不对（数组/缺 files）同样当作不可读
+    fs.writeFileSync(`${baselinePath}.slices.json`, '[]', 'utf8');
+    const plan2 = decideInterpretOutput({ workspace: dir, baselinePath, beforeFingerprint: before, draftText: makeTaskDoc() });
+    assert.equal(plan2.decision.mode, 'full');
+    assert.match(plan2.decision.reasons[0], /slices/);
+    // 传入 currentSnapshot 时不再重新遍历工作区（workspace 不存在也不应抛错）
+    const snap = { files: [], target: dir, kind: 'directory' };
+    const plan3 = decideInterpretOutput({
+      workspace: path.join(os.tmpdir(), 'ai-history-no-such-workspace-xyz'),
+      baselinePath: path.join(dir, 'other.interpret.md'),
+      beforeFingerprint: {},
+      currentSnapshot: snap,
+    });
+    assert.equal(plan3.currentSnapshot, snap);
+    assert.equal(plan3.decision.mode, 'full');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h <任务>：任务开始时清掉遗留草稿，旧草稿不会被当成本轮当场自述', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-stale-draft-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a.js'), 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const draftPath = path.join(dir, `${path.basename(dir)}.interpret.draft.md`);
+    const baselinePath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    // 模拟上一次崩溃遗留的草稿
+    fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
+    const appended = [];
+    const steered = [];
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+    const { session, agent } = makeTaskAgent({ sessionId: 'stale-1', cwd: dir, appended, steered });
+    const res = await def.handler({ rawInput: '改一下 foo', commandId: 'stale-c1', agent });
+    assert.equal(res.kind, 'success');
+    assert.equal(fs.existsSync(draftPath), false, '任务开始时应清掉遗留草稿');
+    // 本轮执行 AI 没写草稿 → 必须报错，而不是把旧草稿当成本轮自述落盘
+    def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].data.kind, 'error');
+    assert.match(completed[0].data.text, /ERR_HISTORY_TASK_REPORT_MISSING/);
+    assert.equal(fs.existsSync(baselinePath), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h <任务>：补丁写盘失败时错误说明写在补丁旁（不误报到基线旁），草稿保留', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-patch-err-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const draftPath = path.join(dir, `${path.basename(dir)}.interpret.draft.md`);
+    const baselinePath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+    const appended = [];
+    const steered = [];
+
+    const startTask = async (sid, cmdId) => {
+      const { session, agent } = makeTaskAgent({ sessionId: sid, cwd: dir, appended, steered });
+      const res = await def.handler({ rawInput: '小改 foo', commandId: cmdId, agent });
+      assert.equal(res.kind, 'success');
+      return session;
+    };
+
+    // 第一次：建立基线
+    const s1 = await startTask('pe-1', 'pe-c1');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n  // r1\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
+    def._sessionEvent(s1, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+    assert.equal(fs.existsSync(baselinePath), true);
+    const baselineMtime = fs.statSync(baselinePath).mtimeMs;
+
+    // 第二次：小改 → 目标补丁 patch-01；预先在 patch-01 的 slices 路径放一个目录让写盘失败
+    const s2 = await startTask('pe-2', 'pe-c2');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n  // r2\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
+    const patchPath = path.join(dir, `${path.basename(dir)}.interpret.patch-01.md`);
+    fs.mkdirSync(`${patchPath}.slices.json`, { recursive: true });
+    def._sessionEvent(s2, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 2);
+    assert.equal(completed[1].data.kind, 'error');
+    assert.match(completed[1].data.text, /ERR_HISTORY_SLICES_WRITE_FAILED/);
+    assert.equal(fs.existsSync(`${patchPath}.error.txt`), true, '错误说明应写在补丁旁');
+    assert.equal(fs.existsSync(`${baselinePath}.error.txt`), false, '不应误报到基线旁');
+    assert.equal(fs.statSync(baselinePath).mtimeMs, baselineMtime, '基线不应被改动');
+    assert.equal(fs.existsSync(draftPath), true, '失败时草稿保留，便于排查/重试');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // 逐个 await 执行

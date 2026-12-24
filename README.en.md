@@ -198,16 +198,17 @@ with three usages:
      skeleton hit (executing AI declares `<!-- ai-history: semantic-major -->` on the draft's first line;
      this marker **only upgrades, never downgrades**); ④ accumulated patches ≥ 3 (compaction). If none
      apply, a **separate patch file** `<workspace>/<workspaceName>.interpret.patch-NN.md` is written
-     (baseline untouched). Thresholds are mechanical; semantic skeleton can only push toward a full
-     baseline, never force a downgrade to a patch;
+     (baseline untouched). A new full baseline always clears the old patch chain (patches are increments
+     relative to the previous baseline). Thresholds are mechanical; semantic skeleton can only push toward
+     a full baseline, never force a downgrade to a patch;
    - **Automatic verification at turn end**: when the executing AI finishes its turn (`turn/end`), the
      plugin re-snapshots the **final code after the task**, reads back the draft, uses the pre-task core
      code fingerprint to route it to the baseline or a patch file per the threshold above, then runs the
      same `finalizeFileInterpretation` as post-hoc interpretation (anchor resolution, three-state
      `file:line` verification, "Verification note" appended, `.slices.json` sidecar, `delta` metadata
      with reasons and metrics), and pops a "write complete" notification; if the draft is missing or
-     verification fails, it writes `<output>.interpret.md.error.txt` and shows "write failed" (never
-     silently passes);
+     verification fails, it writes a `.error.txt` next to the actual target (the patch path when a patch
+     write failed) and shows "write failed" (never silently passes);
    - **Input parsing rules**: a whole input that is an existing path → post-hoc interpretation;
      something that looks like a path (single token with separators / `~` / leading dot / extension, or
      the whole input wrapped in quotes) but does not exist → still errors as a path, not misread as a
@@ -303,9 +304,10 @@ anchors, and line numbers are decided by local code.
     the very executor who just changed the code, so it can be checked against the code.
   - Content and location follow `.interpret.md` (6-section skeleton + verification note + `.slices.json`);
     verification is based on the final workspace code after the task.
-  - On iteration the change-size threshold routes to either a new full baseline `<name>.interpret.md` or
-    a separate patch `<name>.interpret.patch-NN.md` (baseline untouched); the new explanation is never
-    appended to the original file and existing valid documents are never overwritten.
+  - On iteration the change-size threshold routes to either a new full baseline `<name>.interpret.md`
+    (replaces the old baseline and clears the old patch chain) or a separate patch
+    `<name>.interpret.patch-NN.md` (baseline untouched); the new explanation is never appended to the
+    original file, and verification failures never overwrite an existing valid document.
   - Limitation: still cannot mechanically prove "understood correctly" or "will always write"; missing
     writes / verification failures fall to `.error.txt` with a "write failed" prompt.
 - **Actual files generated during the execution phase (e.g. README, code)**
@@ -424,7 +426,7 @@ npm run workbuddy:pack
 ## Development
 
 ```bash
-npm test   # node test/run.mjs + node test/workbuddy-adapter.mjs, 105 offline tests, all model calls mocked, zero network
+npm test   # node test/run.mjs + node test/workbuddy-adapter.mjs, 108 offline tests, all model calls mocked, zero network
 node docs/verify-logic-claims.cjs   # 52/52 logic assertions
 node docs/cross-check-doc.cjs       # document anchor cross-check
 node docs/mutation-check.cjs        # 9/9 mutation checks

@@ -44,10 +44,12 @@ WorkBuddy 的组件模型只有「技能 / 连接器 / 命令行工具」，没�
   2. 旧基线锚点失效率 > 20%；
   3. 命中语义骨架（草稿首行 `<!-- ai-history: semantic-major -->`，只升级不降级）；
   4. 补丁累计 ≥ 3 个（压实）；
-  5. 无既有基线，或缺少任务前指纹（保守落成完整基线）。
+  5. 无既有基线、旧基线旁挂 slices 缺失/损坏，或缺少任务前指纹（保守落成完整基线）。
 - **单开补丁文件**（`<名>.interpret.patch-NN.md`，不动基线）——以上都不满足时。
 
-`finalize-task`、`processTaskReportJob`（DSH）共用 `decideInterpretOutput`；基线 `.slices.json` 的 `delta.coreFingerprint` 作为下一次度量改动量的「任务前」基准。`delta-before` 供 WorkBuddy 在动手改代码前抓取同一份指纹。
+补丁是相对当前基线的增量：只要本次落成完整基线（无论因哪条触发），旧补丁就已被新基线覆盖，一律清掉（不会与新基线混链，也不会被下一次 `listPatchFiles` 重复计数）；补丁累计 ≥ 3 个只是强制触发完整基线的一条条件。
+
+`finalize-task`、`processTaskReportJob`（DSH）共用 `decideInterpretOutput`；完整基线的 `.slices.json` 会记下 `delta.coreFingerprint`（基线时刻的核心代码行指纹，供审计/追溯），但每次判定都要求本次任务前的实时指纹（DSH 在 `startTaskReportJob` 抓、WorkBuddy 用 `delta-before` 在改代码前抓），缺失时保守落成完整基线，不拿旧指纹凑合。`task-context` 会清掉上次遗留的草稿，保证收尾读到的只能是本轮当场写下的自述。
 
 ## 与 DSH 的对位
 

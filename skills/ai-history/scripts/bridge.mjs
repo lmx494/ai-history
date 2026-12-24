@@ -173,6 +173,12 @@ function run() {
     const { opts } = parseArgs(rest, ['cwd', 'task']);
     const cwd = typeof opts.cwd === 'string' ? opts.cwd : process.cwd();
     const { workspace, outputPath, draftPath } = resolveTaskWorkspace(cwd);
+    // 清掉上次遗留的草稿：保证收尾读到的只能是本轮当场写下的自述
+    try {
+      fs.rmSync(draftPath, { force: true });
+    } catch {
+      /* ignore stale draft cleanup error */
+    }
     const instruction = typeof opts.task === 'string'
       ? buildTaskSelfReportInstruction({
           workspace,
@@ -273,10 +279,23 @@ function run() {
       baselinePath: outputPath,
       beforeFingerprint,
       draftText: draft,
+      currentSnapshot: prepared.snapshot,
     });
     const { decision, finalPath, afterFingerprint } = plan;
     const destPrepared = finalPath === prepared.outputPath ? prepared : { ...prepared, outputPath: finalPath };
-    const result = finalizeFileInterpretation(destPrepared, draft, deltaSlicesMeta(decision, afterFingerprint, finalPath));
+    let result;
+    try {
+      result = finalizeFileInterpretation(destPrepared, draft, deltaSlicesMeta(decision, afterFingerprint, finalPath));
+    } catch (e) {
+      // 失败说明写在本次真正的目标路径旁（补丁失败就写在补丁路径旁）
+      const errorPath = writeFileInterpretationError(destPrepared, e);
+      fail(e?.message || e, e?.code || 'ERR_WORKBUDDY_FINALIZE', {
+        workspace,
+        outputPath: destPrepared.outputPath,
+        errorPath,
+      });
+      return;
+    }
     // 清理草稿；压实成新基线时清掉被合并的旧补丁链
     const rm = (p) => { try { fs.rmSync(p, { force: true }); } catch { /* ignore */ } };
     if (path.resolve(draftPath) !== path.resolve(outputPath)) rm(draftPath);
@@ -287,6 +306,8 @@ function run() {
         rm(`${patch.path}.error.txt`);
       }
     }
+    // 成功落盘后清掉可能遗留的 .error.txt（基线与本次目标路径两处）
+    for (const errPath of new Set([`${outputPath}.error.txt`, `${result.outputPath}.error.txt`])) rm(errPath);
     emit({ ok: true, ...result, delta: decision });
     return;
   }

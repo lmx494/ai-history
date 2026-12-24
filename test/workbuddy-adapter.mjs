@@ -293,9 +293,13 @@ t('桥 delta-before 与 task-context：输出草稿路径与任务前核心代�
   const tmp = makeTmp();
   try {
     const dir = makeProject(tmp);
+    // 遗留草稿：task-context 应清掉，保证收尾读到的只能是本轮写下的自述
+    const staleDraft = path.join(dir, 'proj.interpret.draft.md');
+    fs.writeFileSync(staleDraft, 'stale draft', 'utf8');
     const ctx = runBridge(['task-context', '--cwd', dir, '--task', '把 add 改成减法']);
     assert.equal(ctx.outputPath, path.join(dir, 'proj.interpret.md'));
     assert.equal(ctx.draftPath, path.join(dir, 'proj.interpret.draft.md'));
+    assert.equal(fs.existsSync(staleDraft), false, 'task-context 应清掉上次遗留的草稿');
     assert.ok(ctx.instruction.includes('<!-- ai-history: semantic-major -->'));
     assert.ok(ctx.instruction.includes(ctx.draftPath));
     assert.ok(ctx.instruction.includes(ctx.outputPath));
@@ -333,6 +337,20 @@ t('桥 finalize-task：小改→单开补丁文件、不动基线；缺 before�
     assert.equal(r1.outputPath, path.join(dir, 'proj.interpret.patch-01.md'));
     assert.equal(fs.statSync(baselinePath).mtimeMs, mtimeBefore, '补丁不应覆盖基线');
     assert.ok(fs.existsSync(`${r1.outputPath}.slices.json`));
+
+    // 基线已存在但缺 --before：保守落成完整基线（不拿旧指纹凑合）
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    const rNoBefore = runBridge(['finalize-task', draftPath, '--cwd', dir]);
+    assert.equal(rNoBefore.delta.mode, 'full');
+    assert.match(rNoBefore.delta.reasons[0], /任务前代码快照/);
+    assert.equal(rNoBefore.outputPath, baselinePath);
+
+    // 基线旁挂 slices 损坏：保守重建完整基线，原因如实说明 slices 不可读
+    fs.writeFileSync(`${baselinePath}.slices.json`, '{broken', 'utf8');
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    const rCorrupt = runBridge(['finalize-task', draftPath, '--cwd', dir]);
+    assert.equal(rCorrupt.delta.mode, 'full');
+    assert.match(rCorrupt.delta.reasons[0], /slices/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -41,7 +41,7 @@ node "$BRIDGE" parse "<用户输入>" --cwd "<工作区>"
    node "$BRIDGE" task-context --cwd "<工作区>" --task "<任务>"
    node "$BRIDGE" delta-before --cwd "<工作区>" --out "<临时before.json>"
    ```
-   得到 `workspace`、`outputPath`（基线）、`draftPath`（草稿路径）、`instruction`（`instruction` 含完整 6 节骨架与 5 个加粗标签的硬性要求，**必须逐条遵守**）。`delta-before` 必须在动手改代码**之前**跑，存到系统临时目录（不要污染工作区）。
+   得到 `workspace`、`outputPath`（基线）、`draftPath`（草稿路径）、`instruction`（`instruction` 含完整 6 节骨架与 5 个加粗标签的硬性要求，**必须逐条遵守**）。`task-context` 会清掉上次遗留的草稿，保证收尾读到的只能是本轮写下的自述；`delta-before` 必须在动手改代码**之前**跑，存到系统临时目录（不要污染工作区）。
 2. 在 `workspace` 里真实读写/修改/新建文件，把任务做完并自查结果；只改任务相关文件，不要覆盖无关文件。
 3. 把自述草稿写到 `draftPath`（不要直接写基线或补丁文件），用 `instruction` 里给出的**固定 6 节标题、每步 5 个加粗标签、双轨代码定位**来写：
    - `## 1. 我理解的目的（AI 自述）`
@@ -60,7 +60,7 @@ node "$BRIDGE" parse "<用户输入>" --cwd "<工作区>"
    - 核心代码增改 > 100 行（含删含增；排除测试/文档/锁文件/生成文件）；
    - 旧基线锚点失效率 > 20%；
    - 命中语义骨架（草稿里的 `semantic-major` 标记，只升级不降级）；
-   - 补丁累计 ≥ 3 个（压实为一份新基线，清掉旧补丁链）。
+   - 补丁累计 ≥ 3 个（压实为一份新基线）。另：只要本次落成新完整基线，旧补丁就已被新基线覆盖，会一并清掉（不会与新基线混链）。
    完整基线写入 `<工作区>/<目录名>.interpret.md`；补丁写入 `<工作区>/<目录名>.interpret.patch-NN.md`（不动基线）。返回 JSON 里的 `delta` 字段给出判定原因与各项指标。若草稿缺失/为空，桥会写 `<输出>.error.txt` 并返回 `ERR_HISTORY_TASK_REPORT_MISSING`，此时如实告知用户写入失败，不要编造。
 5. 向用户简短汇报任务完成情况、自述文档路径与本次是完整基线还是补丁，不要在聊天里重复整篇文档。
 

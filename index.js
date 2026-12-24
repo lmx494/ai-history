@@ -397,6 +397,7 @@ async function loadCreateUserMessage() {
 async function processTaskReportJob(job) {
   const { logger, notifyStatus } = job;
   let prepared = null;
+  let destPrepared = null;
   try {
     // 任务完成后重新取快照：核验的是“任务完成后的最终代码”，不是任务开始前的旧代码。
     prepared = prepareFileInterpretation(job.workspace, job.workspace);
@@ -418,9 +419,10 @@ async function processTaskReportJob(job) {
       baselinePath: job.outputPath,
       beforeFingerprint: job.beforeFingerprint,
       draftText: written,
+      currentSnapshot: prepared.snapshot,
     });
     const { decision, finalPath, afterFingerprint } = plan;
-    const destPrepared = finalPath === prepared.outputPath
+    destPrepared = finalPath === prepared.outputPath
       ? prepared
       : { ...prepared, outputPath: finalPath };
     const result = finalizeFileInterpretation(
@@ -430,13 +432,16 @@ async function processTaskReportJob(job) {
     );
     // 草稿已被核验落成最终文档：清理草稿；压实成新基线时清掉被合并的旧补丁链。
     cleanupDraftAndPatches(job, decision, sourcePath);
-    try {
-      fs.rmSync(`${prepared.outputPath}.error.txt`, { force: true });
-    } catch {
-      /* ignore cleanup error */
+    // 成功落盘后清掉可能遗留的 .error.txt（基线与本次目标路径两处）
+    for (const errPath of new Set([`${prepared.outputPath}.error.txt`, `${destPrepared.outputPath}.error.txt`])) {
+      try {
+        fs.rmSync(errPath, { force: true });
+      } catch {
+        /* ignore cleanup error */
+      }
     }
     const modeLabel = decision.mode === 'full'
-      ? `完整基线（${decision.compact ? '压实补丁链' : decision.reasons[0]}）`
+      ? `完整基线（${decision.reasons.join('；')}）`
       : `补丁文件（补丁 ${decision.patchCount + 1}）`;
     logger?.info?.(
       `[ai-history] /h 任务模式已核验执行 AI 自述[${modeLabel}]：${result.outputPath}（${result.chars} 字符）`,
@@ -450,8 +455,10 @@ async function processTaskReportJob(job) {
   } catch (error) {
     logger?.warn?.(`[ai-history] /h 任务模式核验失败：${String(error?.message || error)}`);
     try {
-      if (prepared) {
-        writeFileInterpretationError(prepared, error);
+      // 失败说明写在本次真正的目标路径旁（补丁失败就写在补丁路径旁，不误报到基线旁）
+      const errTarget = destPrepared || prepared;
+      if (errTarget) {
+        writeFileInterpretationError(errTarget, error);
       } else {
         fs.writeFileSync(
           `${job.outputPath}.error.txt`,
@@ -508,6 +515,12 @@ async function startTaskReportJob(invocation, parsed, { logger, deps }) {
   const notifyStatus = makeNotifyStatus(session, jobId, outputPath, logger);
   // 任务前抓取核心代码指纹，供 turn/end 后按阈值度量改动量（含删含增）
   const beforeFingerprint = snapshotCoreFingerprint(workspace);
+  // 清掉上次遗留的草稿：保证收尾读到的只能是「本轮当场写下」的自述，而不是上一次崩溃残留
+  try {
+    fs.rmSync(draftPath, { force: true });
+  } catch {
+    /* ignore stale draft cleanup error */
+  }
   const instruction = buildTaskSelfReportInstruction({
     workspace,
     outputPath: draftPath,

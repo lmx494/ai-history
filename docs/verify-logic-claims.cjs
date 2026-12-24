@@ -723,7 +723,7 @@ check('@§6 收尾基于任务完成后的最终代码：重取快照 → 读回
   assert(body.includes('readFileSync(sourcePath'), '未读回执行 AI 当场写下的文档草稿');
   assert(body.includes('ERR_HISTORY_TASK_REPORT_MISSING'), '缺少未写文档的错误码');
   assert(body.includes('finalizeFileInterpretation(') && body.includes('written,'), '未走统一 finalize（锚点/引文核验 + 口径说明 + slices）');
-  assert(body.includes('writeFileInterpretationError(prepared, error)'), '失败时未写 .error.txt');
+  assert(body.includes('const errTarget = destPrepared || prepared') && body.includes('writeFileInterpretationError(errTarget, error)'), '失败时未在本次目标路径旁写 .error.txt');
   return '重取最终快照 → 读回文档 → finalizeFileInterpretation → 失败写 .error.txt';
 });
 
@@ -756,6 +756,7 @@ check('@§6 lib/interpret-delta.js 判据：核心代码增改>100 / 锚点失�
   assert(d.includes("mode = 'full'") && d.includes("mode = 'patch'"), '缺 full/patch 二分支');
   assert(!/forcePatch|downgrade|forceMode|minLines|maxLinesTooBig/u.test(d), '不允许任何降级为 patch 的入口');
   assert(/else if \(semanticMajor\)\s*\{\s*mode = 'full'/u.test(d), 'semanticMajor 必须只升级为 full');
+  assert(/const compact = mode === 'full' && patchCount > 0/u.test(d), '落成完整基线时未清旧补丁链（会与新基线混链/重复计数）');
   return '任一 full 条件即新完整基线，否则单开补丁；semanticMajor 只升级不降级';
 });
 check('@§6 核心代码口径：排除测试/文档/锁文件/生成文件，按 diff 增改行数含删含增', () => {
@@ -777,6 +778,7 @@ check('@§6 DSH 与 WorkBuddy 共用 decideInterpretOutput；草稿→基线/补
   assert(proc.includes('cleanupDraftAndPatches('), 'DSH 收尾未清理草稿/压实补丁');
   const start = functionSource('index.js', 'startTaskReportJob');
   assert(start.includes('snapshotCoreFingerprint('), 'DSH 未在任务前抓取核心代码指纹');
+  assert(start.includes('fs.rmSync(draftPath') && start.includes('force: true'), '任务开始时未清掉遗留草稿（旧草稿会被误当成本轮当场自述）');
   const bridge = fs.readFileSync('skills/ai-history/scripts/bridge.mjs', 'utf8');
   assert(bridge.includes('decideInterpretOutput(') && bridge.includes('delta-before'), 'WorkBuddy 桥未接入同一判据');
   return '双宿主共用 lib/interpret-delta.js：任务前指纹 → 阈值判定 → 基线/补丁';
