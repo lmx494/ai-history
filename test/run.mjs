@@ -17,6 +17,27 @@ import {
 import { validateHistoryOutput } from '../lib/contracts.js';
 import { apply, waitForPendingFileInterpretations } from '../index.js';
 import { stripOuterQuotes } from '../lib/session-bundle.js';
+import {
+  prepareFileInterpretation,
+  finalizeFileInterpretation,
+  parseInterpretInput,
+  resolveTaskWorkspace,
+  buildTaskSelfReportInstruction,
+} from '../lib/file-interpret.js';
+import {
+  allocateCharBudget,
+  countIncomingReferences,
+  extractSymbols,
+  scoreFiles,
+} from '../lib/code-importance.js';
+import {
+  buildSnapshotIndex,
+  extractAnchors,
+  extractCitations,
+  resolveAnchors,
+  verifyCitations,
+  verifyDocumentCitations,
+} from '../lib/citation-verify.js';
 
 let passed = 0;
 let failed = 0;
@@ -549,8 +570,12 @@ t('apply 注册 ai_history 工具，并 fail-open 注册 history 槽位', async 
 // ---------- 9.5 /h 人命令注册与处理 ----------
 function makeCommandCtx(chat) {
   const registrations = [];
+  const eventHandlers = [];
   const ctx = {
-    logger: { warn() {} },
+    logger: { warn() {}, info() {} },
+    on(event, fn) {
+      if (event === 'session/event') eventHandlers.push(fn);
+    },
     tools: {
       register() {
         return () => {};
@@ -575,7 +600,14 @@ function makeCommandCtx(chat) {
     },
   };
   apply(ctx, { enabled: true, chat });
-  return registrations[0];
+  const def = registrations[0];
+  if (def) {
+    // 测试用：模拟宿主 session/event 广播（turn/end 等）
+    def._sessionEvent = (session, event) => {
+      for (const h of eventHandlers) h(session, event);
+    };
+  }
+  return def;
 }
 
 function makeSessionEvents({ userText = '实现功能', assistantText = '已完成功能', turn = 1, ended = true } = {}) {
@@ -818,6 +850,683 @@ t('/h 路径不存在：返回明确错误且不调用模型', async () => {
   assert.equal(result.kind, 'error');
   assert.match(result.text, /路径不存在/);
   assert.equal(chatCalls, 0);
+});
+
+// ---------- 深度代码解读：重要性分配 / 锚点 / 引文核验 ----------
+
+t('code-importance: 入口文件与被引用文件分数高于文档类文件', () => {
+  const candidates = [
+    { rel: 'index.js', size: 30_000 },
+    { rel: 'lib/core.js', size: 12_000 },
+    { rel: 'README.md', size: 4_000 },
+    { rel: 'scripts/deploy.md', size: 2_000 },
+  ];
+  const incoming = new Map([['lib/core.js', 3]]);
+  const scores = scoreFiles(candidates, incoming);
+  assert.ok(scores.get('index.js') > scores.get('README.md'), '入口文件应高于文档');
+  assert.ok(scores.get('lib/core.js') > scores.get('README.md'), '被引用文件应高于文档');
+  assert.ok(scores.get('README.md') > scores.get('scripts/deploy.md'), '浅层文档应高于深层文档');
+});
+
+t('code-importance: 字符预算按重要性分配，核心文件不被 8k 一刀切截断', () => {
+  const candidates = [
+    { rel: 'index.js', size: 40_000 },
+    { rel: 'lib/small.js', size: 2_000 },
+  ];
+  const scores = scoreFiles(candidates, new Map());
+  const budgets = allocateCharBudget(candidates, scores, 120_000);
+  assert.ok(budgets.get('index.js') > 8_000, `index.js 预算应超过旧的 8k 上限，实际 ${budgets.get('index.js')}`);
+  assert.ok(budgets.get('lib/small.js') >= 2_000, '小文件应被完整读完');
+});
+
+t('code-importance: 中游核心大文件被优先补满读全，不被递减份额截成半截（回归）', () => {
+  // 模拟真实仓库形态：头部几个大文件 + 排在中游的核心模块 + 一堆大文档/测试
+  const candidates = [
+    { rel: 'index.js', size: 16_000 },
+    { rel: 'lib/a.js', size: 20_000 },
+    { rel: 'lib/b.js', size: 20_000 },
+    { rel: 'lib/core-mid.js', size: 30_000 },
+    { rel: 'lib/next.js', size: 20_000 },
+    ...Array.from({ length: 8 }, (_, i) => ({ rel: `docs/d${i}.md`, size: 20_000 })),
+  ];
+  const scores = scoreFiles(candidates, new Map());
+  const budgets = allocateCharBudget(candidates, scores, 150_000);
+  // 前 5 个代码文件总分 106k，远低于 150k 总预算：必须全部完整读入，而文档只拿保底
+  assert.equal(budgets.get('lib/core-mid.js'), 30_000);
+  assert.equal(budgets.get('lib/next.js'), 20_000);
+  assert.equal(budgets.get('docs/d7.md'), 1_200);
+});
+
+t('code-importance: 预算按真实字符长度 charLength 分配，中文大文件不虚报字节预算挤截 client.js（回归）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-charlen-'));
+  try {
+    const project = path.join(dir, 'proj');
+    fs.mkdirSync(path.join(project, 'lib'), { recursive: true });
+    // 5 个中文注释很多的文件：字节数约为字符数的 1.6 倍（5 个字节数合计 > 150k，但真实字符数合计约 115k）
+    for (let i = 0; i < 5; i++) {
+      const line = `export const v${i} = '这是一段中文说明文字用来拉大字节的体积同时保持字符长度适中';\n`;
+      const text = line.repeat(Math.ceil(23_000 / line.length));
+      const f = path.join(project, 'lib', `mod${i}.js`);
+      fs.writeFileSync(f, text, 'utf8');
+      assert.ok(fs.statSync(f).size > 32_000, `mod${i}.js 字节数应明显大于字符数`);
+    }
+    // 排在后面的小入口文件 client.js：完整长度约 8k 字符，必须 100% 读全不被截断
+    const body = 'export function helper(x) { return x + 1; }\n'.repeat(170);
+    const clientFull = `${body}\nexport function apply(ctx) {\n  ctx.on('command/executed', () => {});\n  // TAIL_MARKER_APPLY_COMPLETE\n}\n`;
+    fs.writeFileSync(path.join(project, 'client.js'), clientFull, 'utf8');
+
+    const prepared = prepareFileInterpretation(project, dir);
+    const clientSnap = prepared.snapshot.files.find((f) => f.relative === 'client.js');
+    assert.ok(clientSnap, 'client.js 应入选快照');
+    assert.equal(clientSnap.truncated, false, 'client.js 不应被字节预算虚报挤成截断');
+    assert.ok(clientSnap.content.includes('TAIL_MARKER_APPLY_COMPLETE'), 'client.js 尾部 apply 代码应完整可见');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('citation-verify: 模型自带 @行号的锚点用索引真值整体覆盖（不出现双 @ 或盲信错行号）', async () => {
+  const cv = await import('../lib/citation-verify.js');
+  const files = [{
+    relative: 'lib/history.js',
+    content: 'x\n'.repeat(500),
+    totalLines: 500,
+    symbols: [{ symbol: 'generateHistoryArtifact', line: 423 }],
+  }];
+  const out = cv.verifyDocumentCitations('见 `lib/history.js#generateHistoryArtifact@999` 与 `lib/history.js#generateHistoryArtifact`。', files);
+  assert.ok(out.text.includes('`lib/history.js#generateHistoryArtifact@423` 与 `lib/history.js#generateHistoryArtifact@423`'), `实际输出：${out.text}`);
+  assert.ok(!out.text.includes('@999') && !out.text.includes('@@') && !/@\d+@/.test(out.text), `未整体替换旧行号：${out.text}`);
+  assert.equal(out.stats.anchorsResolved, 2);
+});
+
+t('citation-verify: 反引号内举例（如 `a.com:80`）不走兜底误报，但真实未知引用与白名单核验不受影响', async () => {
+  const cv = await import('../lib/citation-verify.js');
+  const files = [{ relative: 'a.js', content: Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n'), totalLines: 20, symbols: [] }];
+  const doc = [
+    '说明：避免把普通文本里的 `a.com:80` 当引用。',
+    '真正未知文件 other.js:12 仍应标出。',
+    '快照内越界引用 `a.js:999` 也仍应标出。',
+  ].join('\n');
+  const out = cv.verifyDocumentCitations(doc, files);
+  assert.ok(out.text.includes('`a.com:80`'), `反引号内举例被改写：${out.text}`);
+  assert.ok(!out.text.includes('a.com:80 [未核验]'), '反引号内举例被误标 [未核验]');
+  assert.ok(out.text.includes('other.js:12 [未核验]'), `反引号外未知引用漏标：${out.text}`);
+  assert.ok(out.text.includes('a.js:999 [未核验]'), `白名单内越界引用漏标：${out.text}`);
+  assert.equal(out.stats.verified, 0);
+  assert.equal(out.stats.unverified, 2);
+});
+
+t('/h 目录：排除上一轮生成的 .slices.json 与 .workbuddy-ai，不喂给模型当源码', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-noslices-'));
+  try {
+    const project = path.join(dir, 'clean-proj');
+    fs.mkdirSync(path.join(project, '.workbuddy-ai'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const v = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(project, `${project.split(/[\\/]/).pop()}.interpret.md`), '# old\n', 'utf8');
+    fs.writeFileSync(path.join(project, `${project.split(/[\\/]/).pop()}.interpret.md.slices.json`), '{"secretOldSlices":true}', 'utf8');
+    fs.writeFileSync(path.join(project, 'other.interpret.md.slices.json'), '{"otherOldSlices":true}', 'utf8');
+    fs.writeFileSync(path.join(project, '.workbuddy-ai', 'note.md'), 'private agent scratchpad\n', 'utf8');
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# clean-proj interpret\n\n## 步骤\n读取 index.js。\n';
+    });
+    const result = await def.handler({ rawInput: project, agent: { session: { snapshotEvents: () => [] } } });
+    assert.equal(result.kind, 'success');
+    await waitForPendingFileInterpretations();
+    assert.doesNotMatch(seenPrompt, /secretOldSlices/);
+    assert.doesNotMatch(seenPrompt, /otherOldSlices/);
+    assert.doesNotMatch(seenPrompt, /private agent scratchpad/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('code-importance: extractSymbols 提取函数与类锚点', () => {
+  const src = [
+    'export function hello(name) {',
+    '  return name;',
+    '}',
+    'export class Widget {',
+    '}',
+    'export const VALUE = 42;',
+  ].join('\n');
+  const syms = extractSymbols(src);
+  const names = syms.map((s) => s.symbol);
+  assert.ok(names.includes('hello'));
+  assert.ok(names.includes('Widget'));
+  assert.ok(names.includes('VALUE'));
+  assert.equal(syms.find((s) => s.symbol === 'hello').line, 1);
+});
+
+t('code-importance: countIncomingReferences 统计 import 引用次数', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-inc-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'core.js'), 'export const core = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'a.js'), "import { core } from './core.js';\n", 'utf8');
+    fs.writeFileSync(path.join(dir, 'b.js'), "const core = require('./core.js');\n", 'utf8');
+    const incoming = countIncomingReferences(dir, ['core.js', 'a.js', 'b.js']);
+    assert.equal(incoming.get('core.js'), 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('citation-verify: 抽取 file:line 引用并识别行号越界', () => {
+  const doc = '见 lib/a.js:10-20 与 lib/b.js:5，以及 lib/a.js:99999。';
+  const entries = [
+    { relative: 'lib/a.js', content: Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'), symbols: [] },
+    { relative: 'lib/b.js', content: 'x\ny\nz\nw\nv\nu', symbols: [] },
+  ];
+  const index = buildSnapshotIndex(entries);
+  const citations = extractCitations(doc, index);
+  assert.equal(citations.length, 3);
+  assert.equal(citations[0].file, 'lib/a.js');
+  assert.equal(citations[0].start, 10);
+  assert.equal(citations[0].end, 20);
+  const res = verifyCitations(doc, index);
+  assert.equal(res.verified, 2);
+  assert.equal(res.unverified, 1);
+  assert.match(res.citations[2].note, /超出文件总行数/);
+});
+
+t('citation-verify: 锚点 file#symbol 解析回行号', () => {
+  const entries = [
+    {
+      relative: 'lib/a.js',
+      content: 'export function alpha() {\n  return 1;\n}\n',
+      symbols: [{ symbol: 'alpha', line: 1 }],
+    },
+  ];
+  const doc = '核心函数是 `lib/a.js#alpha`。';
+  const anchors = extractAnchors(doc, buildSnapshotIndex(entries));
+  assert.equal(anchors.length, 1);
+  assert.equal(anchors[0].symbol, 'alpha');
+  const resolved = resolveAnchors(doc, buildSnapshotIndex(entries));
+  assert.equal(resolved.resolved.length, 1);
+  assert.equal(resolved.resolved[0].line, 1);
+  assert.match(resolved.text, /lib\/a\.js#alpha@1/);
+});
+
+t('citation-verify: 无法解析的锚点被记录为 unresolved 且不伪造行号', () => {
+  const entries = [{ relative: 'lib/a.js', content: 'x\n', symbols: [] }];
+  const resolved = resolveAnchors('见 `lib/a.js#ghost`。', buildSnapshotIndex(entries));
+  assert.equal(resolved.resolved.length, 0);
+  assert.equal(resolved.unresolved.length, 1);
+  assert.doesNotMatch(resolved.text, /ghost@\d/);
+});
+
+// ---------- 审查 r20261224-6dec45 的整改项 ----------
+
+t('citation-verify: 白名单扫描覆盖无扩展名/带空格/带连字符/点目录路径', () => {
+  const entries = [
+    { relative: 'Makefile', content: 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj', symbols: [] },
+    { relative: 'docs/my notes.md', content: 'x\ny\nz', symbols: [] },
+    { relative: 'src/my-utils.js', content: 'p\nq\nr\ns\nt', symbols: [] },
+    { relative: './lib/a.js', content: 'u\nv\nw\nx\ny', symbols: [] },
+  ];
+  const index = buildSnapshotIndex(entries);
+  const doc = '见 Makefile:3、docs/my notes.md:2、src/my-utils.js:4、./lib/a.js:5。';
+  const cites = extractCitations(doc, index);
+  assert.equal(cites.length, 4);
+  // 规范化后的文件标识（./ 前缀会被归一，去重后不应重复计数）
+  const files = cites.map((c) => c.file).sort();
+  assert.deepEqual(files, ['Makefile', 'docs/my notes.md', 'lib/a.js', 'src/my-utils.js'].sort());
+  const res = verifyCitations(doc, index);
+  assert.equal(res.unverified, 0, JSON.stringify(res.citations));
+  assert.equal(res.verified, 4);
+});
+
+t('citation-verify: 行号边界用原始总行数，被截断文件的合法后续行不误判为越界', () => {
+  // 可见只有 2 行，但原始文件共 50 行
+  const entries = [
+    { relative: 'lib/big.js', content: 'line1\nline2', totalLines: 50, symbols: [] },
+  ];
+  const index = buildSnapshotIndex(entries);
+  const res = verifyCitations('见 lib/big.js:40。', index);
+  assert.equal(res.unverified, 0, JSON.stringify(res.citations));
+  assert.equal(res.unverified, 0);
+  assert.equal(res.unverifiable, 1);
+  assert.match(res.citations[0].note, /超出可见范围/);
+  // 超出原始行数才算越界
+  const res2 = verifyCitations('见 lib/big.js:999。', index);
+  assert.equal(res2.unverified, 1);
+  assert.match(res2.citations[0].note, /超出文件总行数\(50\)/);
+});
+
+t('citation-verify: 清单外的路径被兜底抽取并判为未核验', () => {
+  const entries = [{ relative: 'lib/a.js', content: 'x\ny\nz', symbols: [] }];
+  const index = buildSnapshotIndex(entries);
+  const res = verifyCitations('见 ghost/file.js:3。', index);
+  assert.equal(res.unverified, 1);
+  assert.match(res.citations[0].note, /不在已读取范围内/);
+});
+
+t('/h 目录：候选文件数未超上限时全部入选（不再固定砍到 40 个）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-many-'));
+  try {
+    const project = path.join(dir, 'bigproject');
+    fs.mkdirSync(project, { recursive: true });
+    // 60 个文件：超过旧的 40 个硬上限
+    for (let i = 0; i < 60; i++) {
+      fs.writeFileSync(path.join(project, `f${String(i).padStart(2, '0')}.js`), `export const v${i} = ${i};\n`, 'utf8');
+    }
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const main = 1;\n', 'utf8');
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# bigproject interpret\n\n## 概览\nok\n';
+    });
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    // 60 个文件全部参与解读（旧的 slice(0,40) 会砍掉 20 个）
+    assert.match(seenPrompt, /目录内候选文本文件: 61 个/);
+    assert.match(seenPrompt, /实际参与解读: 61 个/);
+    assert.doesNotMatch(seenPrompt, /因数量上限未参与解读/);
+    // 最后一个文件也在快照里
+    assert.match(seenPrompt, /export const v59 = 59;/);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：slices.json 记录完整候选清单（含分数/被引用次数/入选与否/淘汰原因）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-cand-'));
+  try {
+    const project = path.join(dir, 'candproject');
+    fs.mkdirSync(path.join(project, 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const main = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'lib', 'core.js'), 'export const core = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(project, 'README.md'), '# readme\n', 'utf8');
+
+    const def = makeCommandCtx(async () => '# candproject interpret\n\n## 概览\nok\n');
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    const slices = JSON.parse(fs.readFileSync(`${path.join(project, 'candproject.interpret.md')}.slices.json`, 'utf8'));
+    assert.ok(Array.isArray(slices.candidates));
+    assert.equal(slices.candidates.length, 3);
+    for (const c of slices.candidates) {
+      assert.ok(c.file, '候选项要有 file');
+      assert.equal(typeof c.score, 'number');
+      assert.equal(typeof c.inDegree, 'number');
+      assert.equal(typeof c.selected, 'boolean');
+      assert.ok('skippedReason' in c);
+    }
+    const index = slices.candidates.find((c) => c.file === 'index.js');
+    assert.equal(index.selected, true);
+    assert.equal(index.skippedReason, null);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：slices.json 逐条记录锚点解析成功与失败', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-anch2-'));
+  try {
+    const project = path.join(dir, 'anchproject');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export function entry() {\n  return 1;\n}\n', 'utf8');
+
+    const def = makeCommandCtx(async () =>
+      '# anchproject interpret\n\n## 流程\n用 `index.js#entry`，另见 `index.js#ghost`。\n');
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    const slices = JSON.parse(fs.readFileSync(`${path.join(project, 'anchproject.interpret.md')}.slices.json`, 'utf8'));
+    assert.equal(slices.anchors.length, 1);
+    assert.equal(slices.anchors[0].symbol, 'entry');
+    assert.equal(slices.anchors[0].line, 1);
+    assert.equal(slices.anchors[0].status, 'resolved');
+    assert.equal(slices.unresolvedAnchors.length, 1);
+    assert.equal(slices.unresolvedAnchors[0].symbol, 'ghost');
+    assert.equal(slices.unresolvedAnchors[0].status, 'unresolved');
+    assert.ok(slices.unresolvedAnchors[0].reason);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：被截断文件的原始总行数被记录，行号越界判定用原始行数', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-tl-'));
+  try {
+    const project = path.join(dir, 'tlproject');
+    fs.mkdirSync(project, { recursive: true });
+    // 单文件 > 60k 字符上限，会被截断
+    const body = Array.from({ length: 4000 }, (_, i) => `export const v${i} = ${i};`).join('\n');
+    fs.writeFileSync(path.join(project, 'index.js'), `${body}\n`, 'utf8');
+
+    const def = makeCommandCtx(async () => '# tlproject interpret\n\n## 概览\nok\n');
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    const outputPath = path.join(project, 'tlproject.interpret.md');
+    const slices = JSON.parse(fs.readFileSync(`${outputPath}.slices.json`, 'utf8'));
+    const f = slices.files.find((x) => x.file === 'index.js');
+    assert.equal(f.truncated, true);
+    assert.ok(f.totalLines > f.visibleLines, '原始行数应大于可见行数');
+    assert.ok(slices.coverage.truncatedFiles[0].totalLines > slices.coverage.truncatedFiles[0].visibleLines);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 单文件：原始总行数在截断前统计，不被截断后的可见行数污染', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-sf-'));
+  try {
+    // 单个超长文本文件：>120k 字符上限，会被截断。
+    // 回归点：totalLines 必须在 slice 之前统计，否则会被截断后的可见行数覆盖，
+    // 导致该文件后续合法行号被误判为「超出文件总行数」。
+    const body = Array.from({ length: 40000 }, (_, i) => `line ${i} ${'x'.repeat(10)}`).join('\n');
+    const target = path.join(dir, 'huge.txt');
+    fs.writeFileSync(target, body, 'utf8');
+    const trueLines = body.split('\n').length;
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# huge interpret\n\n## 概览\nok\n';
+    });
+    await def.handler({
+      rawInput: target,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+
+    // 文件目标的输出名是 `<target>.interpret.md`（同目录）
+    const outputPath = `${target}.interpret.md`;
+    const slices = JSON.parse(fs.readFileSync(`${outputPath}.slices.json`, 'utf8'));
+    const f = slices.files.find((x) => x.file === 'huge.txt');
+    assert.equal(f.truncated, true, '超长单文件应被标记为截断');
+    assert.equal(f.totalLines, trueLines, 'totalLines 必须是原始总行数');
+    assert.ok(f.totalLines > f.visibleLines, '原始行数应大于可见行数');
+    // 关键断言：末尾合法行号不应被判为越界
+    assert.match(seenPrompt, /totalLines=/);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：超出候选上限的淘汰项按重要性排序且原因准确', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-drop-'));
+  try {
+    const project = path.join(dir, 'dropproject');
+    fs.mkdirSync(path.join(project, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const main = 1;\n', 'utf8');
+    // 候选数必须超过 MAX_CANDIDATE_FILES(200)，否则 selectByImportance 不会淘汰任何文件。
+    // 夹具分数梯度设计（关键：要让**被淘汰的文件**分数可区分，否则排序方向无法验证）：
+    // 打分口径见 lib/code-importance.js:146-171 —— 类型分 code+40 / config+25 / doc+5，
+    // 体量分 min(30, round(log10(size)*10))，所以 10B→10、100B→20、1000B→30。
+    //   - 199 个高分 .js（1000B，代码分 40 + 体量分 30 = 70）→ 填满 200 个名额的主体；
+    //   - 60 个「梯子」文件，类型与体量交叉组合 → 分数落在 46/31/21/16/11/6 六档；
+    //     它们整体排在 200 名之后，即**全部落在淘汰区间**，且淘汰区间内部有梯度。
+    // 这样 droppedByLimitNames 的前 30 项里含多个不同分数档位，
+    // 排序方向写反时断言必然失败（而不是恒真通过）。
+    for (let i = 0; i < 199; i++) {
+      fs.writeFileSync(path.join(project, 'sub', `hi${i}.js`), `x${i}\n`.padEnd(1000, ' '), 'utf8');
+    }
+    const ladder = [
+      { ext: 'md', bytes: 10 },
+      { ext: 'md', bytes: 100 },
+      { ext: 'md', bytes: 1000 },
+      { ext: 'json', bytes: 10 },
+      { ext: 'json', bytes: 100 },
+      { ext: 'js', bytes: 10 },
+    ];
+    for (let i = 0; i < 60; i++) {
+      const k = ladder[i % ladder.length];
+      fs.writeFileSync(path.join(project, 'sub', `lad${i}.${k.ext}`), `d${i}\n`.padEnd(k.bytes, ' '), 'utf8');
+    }
+
+    const def = makeCommandCtx(async () => '# dropproject interpret\n\n## 概览\nok\n');
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    const slices = JSON.parse(fs.readFileSync(`${path.join(project, 'dropproject.interpret.md')}.slices.json`, 'utf8'));
+    const cands = slices.candidates;
+    const dropped = cands.filter((c) => !c.selected);
+    const selected = cands.filter((c) => c.selected);
+    // 候选总数 = 199 个 hi*.js + 60 个梯子文件 + index.js = 260
+    assert.equal(cands.length, 260);
+    assert.ok(cands.length > 200, `候选数应超过上限，实际 ${cands.length}`);
+    assert.equal(selected.length, 200);
+    assert.equal(dropped.length, 60);
+    // 入口文件必须保底入选
+    assert.equal(cands.find((c) => c.file === 'index.js').selected, true);
+    // 每条淘汰项都必须带真实原因，不能退化成默认文案
+    for (const d of dropped) {
+      assert.ok(d.skippedReason && d.skippedReason.length > 0, `淘汰项 ${d.file} 缺原因`);
+      assert.notEqual(d.skippedReason, '未参与解读');
+    }
+    // 入选文件的分数不应低于被淘汰文件的分数（重要性排序生效）
+    const minSelected = Math.min(...selected.map((c) => c.score));
+    const maxDropped = Math.max(...dropped.map((c) => c.score));
+    assert.ok(minSelected >= maxDropped, `入选最低分 ${minSelected} 不应低于淘汰最高分 ${maxDropped}`);
+    // 淘汰区间内部必须真的有梯度，否则下面的排序方向断言是恒真的
+    const droppedScoreTiers = new Set(dropped.map((c) => c.score));
+    assert.ok(droppedScoreTiers.size >= 3, `淘汰区间应至少有 3 个分数档位，实际 ${[...droppedScoreTiers].join(',')}`);
+    // 真正被排序、并展示给用户的是 coverage.droppedByLimitNames（前 30 个淘汰项）。
+    // 它的顺序必须是「分数降序」：ranked 按分数降序，rank 升序即分数降序，
+    // 所以首位是最接近入选门槛（分数最高）的淘汰项。
+    const names = slices.coverage.droppedByLimitNames;
+    assert.ok(Array.isArray(names), 'coverage.droppedByLimitNames 应为数组');
+    assert.equal(names.length, 30, 'droppedByLimitNames 应展示前 30 个淘汰项');
+    const scoreOf = (rel) => cands.find((c) => c.file === rel)?.score ?? -1;
+    const headScores = names.map(scoreOf);
+    // 前 30 项里必须真的出现分数下降，否则「非递增」只是恒真
+    assert.ok(
+      headScores.some((v, i) => i > 0 && headScores[i - 1] > v),
+      `淘汰示例前 30 项应出现分数下降，实际 ${headScores.join(',')}`,
+    );
+    for (let i = 1; i < headScores.length; i++) {
+      assert.ok(headScores[i] <= headScores[i - 1], `淘汰示例第 ${i} 项分数 ${headScores[i]} 不应高于前一项 ${headScores[i - 1]}`);
+    }
+    // 首位必须是所有淘汰项中分数最高（最接近入选门槛）的那个
+    assert.equal(names[0], cands.filter((c) => !c.selected).sort((a, b) => b.score - a.score)[0].file);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 单文件：超过读取字节上限时 totalLines 仍取完整文件行数', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-bigread-'));
+  try {
+    // 超过 MAX_READ_BYTES（2MB）的文件：readTextFile 只能读到前 2MB，
+    // 但 totalLines 必须反映完整文件的行数，否则文件后半段的合法行号
+    // 会被 citation-verify 误判为「超出文件总行数」。
+    const lineCount = 60_000;
+    const body = Array.from({ length: lineCount }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n');
+    const target = path.join(dir, 'big.txt');
+    fs.writeFileSync(target, body, 'utf8');
+    assert.ok(fs.statSync(target).size > 2 * 1024 * 1024, '测试文件应超过 2MB 读取上限');
+    const trueLines = body.split('\n').length;
+
+    const def = makeCommandCtx(async () => '# big interpret\n\n## 概览\nok\n');
+    await def.handler({
+      rawInput: target,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+
+    const outputPath = `${target}.interpret.md`;
+    const slices = JSON.parse(fs.readFileSync(`${outputPath}.slices.json`, 'utf8'));
+    const f = slices.files.find((x) => x.file === 'big.txt');
+    assert.equal(f.truncated, true, '超过读取上限的文件应被标记为截断');
+    assert.equal(f.totalLines, trueLines, 'totalLines 必须是完整文件的总行数');
+    assert.ok(f.totalLines > f.visibleLines, '原始行数应大于可见行数');
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：核心入口文件被完整读取（不再只读到 8k 截断），并输出 slices.json', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-deep-'));
+  try {
+    const project = path.join(dir, 'deep-project');
+    fs.mkdirSync(path.join(project, 'lib'), { recursive: true });
+    // 入口文件：超过旧的 8k 单文件上限
+    const body = Array.from({ length: 900 }, (_, i) => `export const v${i} = ${i};`).join('\n');
+    fs.writeFileSync(path.join(project, 'index.js'), `${body}\n`, 'utf8');
+    fs.writeFileSync(path.join(project, 'lib', 'helper.js'), 'export function helper() { return 1; }\n', 'utf8');
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# deep-project interpret\n\n## 概览\n项目包含入口 index.js 与 lib/helper.js。\n';
+    });
+    const result = await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    assert.equal(result.kind, 'success');
+    await waitForPendingFileInterpretations();
+
+    const outputPath = path.join(project, 'deep-project.interpret.md');
+    assert.equal(fs.existsSync(outputPath), true);
+    // 入口文件不再被截断到 8k
+    assert.doesNotMatch(seenPrompt, /index\.js[\s\S]{0,400}truncated=yes/);
+    assert.match(seenPrompt, /export const v899 = 899;/);
+    // 提示词里给出读取覆盖情况与符号索引
+    assert.match(seenPrompt, /读取覆盖情况/);
+    assert.match(seenPrompt, /符号索引/);
+    // 旁挂 slices.json
+    const slicesPath = `${outputPath}.slices.json`;
+    assert.equal(fs.existsSync(slicesPath), true);
+    const slices = JSON.parse(fs.readFileSync(slicesPath, 'utf8'));
+    assert.ok(slices.files.some((f) => f.file === 'index.js'));
+    assert.ok(slices.files.every((f) => typeof f.score === 'number'));
+    assert.ok(slices.coverage);
+    assert.ok(Array.isArray(slices.citations));
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：模型引用了不存在的行号时，机械核验标 [未核验]', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-verify-'));
+  try {
+    const project = path.join(dir, 'vproject');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const a = 1;\nexport const b = 2;\n', 'utf8');
+
+    const def = makeCommandCtx(async () =>
+      '# vproject interpret\n\n## 概览\n见 index.js:1 与 index.js:9999，还有 ghost.js:3。\n');
+    const result = await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    assert.equal(result.kind, 'success');
+    await waitForPendingFileInterpretations();
+    const outputPath = path.join(project, 'vproject.interpret.md');
+    const doc = fs.readFileSync(outputPath, 'utf8');
+    assert.match(doc, /index\.js:9999 \[未核验\]/);
+    assert.match(doc, /ghost\.js:3 \[未核验\]/);
+    assert.doesNotMatch(doc, /index\.js:1 \[未核验\]/);
+
+    const slices = JSON.parse(fs.readFileSync(`${outputPath}.slices.json`, 'utf8'));
+    assert.ok(slices.verification.unverified >= 2);
+    assert.ok(slices.verification.verified >= 1);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：模型用了符号锚点时，本地解析出行号并写回文档', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-anchor-'));
+  try {
+    const project = path.join(dir, 'aproject');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, 'index.js'), 'export function entry() {\n  return 1;\n}\n', 'utf8');
+
+    const def = makeCommandCtx(async () =>
+      '# aproject interpret\n\n## 关键流程\n入口是 `index.js#entry`。\n');
+    const result = await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    assert.equal(result.kind, 'success');
+    await waitForPendingFileInterpretations();
+    const outputPath = path.join(project, 'aproject.interpret.md');
+    const doc = fs.readFileSync(outputPath, 'utf8');
+    assert.match(doc, /index\.js#entry@1/);
+
+    const slices = JSON.parse(fs.readFileSync(`${outputPath}.slices.json`, 'utf8'));
+    assert.ok(slices.anchors.some((a) => a.symbol === 'entry' && a.line === 1));
+    assert.equal(slices.verification.anchorsResolved, 1);
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 目录：超出候选上限的文件被显式告知模型（未读取即写明无法确认）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-limit-'));
+  try {
+    const project = path.join(dir, 'manyproject');
+    fs.mkdirSync(project, { recursive: true });
+    // 260 个文件：超过候选上限（200），必须有文件被淘汰并被显式告知
+    for (let i = 0; i < 260; i++) {
+      fs.writeFileSync(path.join(project, `zz-doc-${String(i).padStart(3, '0')}.md`), `# doc ${i}\n`, 'utf8');
+    }
+    fs.writeFileSync(path.join(project, 'index.js'), 'export const main = 1;\n', 'utf8');
+
+    let seenPrompt = '';
+    const def = makeCommandCtx(async (prompt) => {
+      seenPrompt = prompt;
+      return '# manyproject interpret\n\n## 概览\nok\n';
+    });
+    await def.handler({
+      rawInput: project,
+      signal: { aborted: false },
+      agent: { session: { snapshotEvents: () => [] } },
+    });
+    await waitForPendingFileInterpretations();
+    // 淘汰项必须被告知，且附带「未读取，无法确认」的约束
+    assert.match(seenPrompt, /因候选数量上限未参与解读/);
+    assert.match(seenPrompt, /未读取，无法确认/);
+    // 入口文件必须入选，不能被文档挤掉
+    assert.match(seenPrompt, /export const main = 1/);
+    // 淘汰原因必须落进 slices.json 的候选清单
+    const slices = JSON.parse(fs.readFileSync(`${path.join(project, 'manyproject.interpret.md')}.slices.json`, 'utf8'));
+    const skipped = slices.candidates.filter((c) => !c.selected);
+    assert.ok(skipped.length > 0, '应有文件被淘汰');
+    assert.ok(skipped.every((c) => typeof c.skippedReason === 'string' && c.skippedReason.length > 0));
+  } finally {
+    await waitForPendingFileInterpretations();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 t('/h 命令处理器返回 error kind 时生成失败文本', async () => {
@@ -1093,6 +1802,667 @@ t('client.js 在 /h 执行后通过原生 composer notice 显示 AI 正在工作
   assert.equal(notices[1].level, 'info');
   assert.match(notices[1].text, /路径不存在/);
   assert.equal(plugin.__test.latest().kind, 'error');
+});
+
+t('client.js 在 /h 后台生成完成后显示写入完成通知，失败时显示写入失败', async () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  let def;
+  const sandbox = {
+    window: {
+      __ModuleLoader__: {
+        load(d) { def = d; },
+      },
+    },
+    console,
+  };
+  vm.runInNewContext(src, sandbox, { filename: 'client.js' });
+  const plugin = def.factory(function () {
+    throw new Error('client.js 不应再依赖 React 或 slots');
+  });
+  const notices = [];
+  const conversation = {
+    input: {
+      for(scope) {
+        return {
+          notify(level, text) { notices.push({ level, text, scope }); },
+        };
+      },
+    },
+  };
+  const actx = {
+    get(name) { return name === 'conversation' ? conversation : undefined; },
+  };
+  const sessions = {
+    scope(id) { return actx; },
+  };
+  const captured = [];
+  const ctx = {
+    on(name, fn) { captured.push({ name, fn }); },
+    get(name) { return name === 'sessions' ? sessions : undefined; },
+    sessions,
+  };
+  plugin.apply(ctx);
+  // 完成通知
+  const listener = captured.find(c => c.name === 'command/executed');
+  assert.ok(listener, 'client.js 应订阅 command/executed');
+  listener.fn('session-a', 'h', {
+    kind: 'success',
+    stage: 'completed',
+    text: 'interpret 文档已写入：C:\\tmp\\a.interpret.md（1234 字符）',
+  });
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].text, /写入完成/);
+  assert.match(notices[0].text, /a\.interpret\.md/);
+  // 失败通知
+  listener.fn('session-a', 'h', {
+    kind: 'error',
+    stage: 'completed',
+    text: 'ai-history /h 生成失败：路径不存在',
+  });
+  assert.equal(notices.length, 2);
+  assert.match(notices[1].text, /写入失败/);
+  assert.match(notices[1].text, /路径不存在/);
+});
+
+t('/h 提示词：要求按步骤讲清实现机制，严禁写成函数说明书', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-prompt-'));
+  try {
+    const target = path.join(dir, 'step.js');
+    fs.writeFileSync(target, 'export function runStep(a) {\n  return a * 2;\n}\n', 'utf8');
+    const prepared = prepareFileInterpretation(target);
+    assert.match(prepared.prompt, /执行步骤 \/ 处理阶段/);
+    assert.match(prepared.prompt, /具体实现机制/);
+    assert.match(prepared.prompt, /严禁写成“函数说明书”/);
+    assert.match(prepared.prompt, /禁止用函数名当章节标题/);
+    assert.ok(!prepared.prompt.includes('每个关键函数/类必须给出'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 理解自白结构：目的自述、一次运行推演、存疑点齐全，且区分事实与推断', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-self-'));
+  try {
+    const target = path.join(dir, 'run.js');
+    fs.writeFileSync(target, 'export function runStep(a) {\n  return a + 1;\n}\n', 'utf8');
+    const prepared = prepareFileInterpretation(target);
+    for (const heading of [
+      '## 1. 我理解的目的（AI 自述）',
+      '## 2. 它实际跑起来是什么样（一次运行推演）',
+      '## 3. 主链路总览与模块分工',
+      '## 4. 逐步实现详解',
+      '## 5. 我没把握 / 在猜的地方',
+    ]) {
+      assert.ok(prepared.prompt.includes(heading), `提示词缺少固定章节：${heading}`);
+    }
+    assert.match(prepared.prompt, /我理解的目的/);
+    assert.match(prepared.prompt, /一次运行推演/);
+    assert.match(prepared.prompt, /最容易被误解的一点/);
+    assert.match(prepared.prompt, /我推测/);
+    assert.match(prepared.prompt, /不允许写“全部清楚、没有不确定”/);
+    assert.match(prepared.prompt, /固定用以下 5 个加粗列表项书写/);
+    assert.match(prepared.prompt, /标签文字与加粗必须原样保留/);
+    assert.match(prepared.prompt, /- \*\*输入与触发条件\*\*：/);
+    assert.match(prepared.prompt, /- \*\*设计原因与边界异常\*\*：/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 落盘：追加“引用核验≠理解正确”的口径说明，且不干扰 [未核验] 标记', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-note-'));
+  try {
+    const target = path.join(dir, 'note.js');
+    fs.writeFileSync(target, 'export const a = 1;\nexport const b = 2;\n', 'utf8');
+    const prepared = prepareFileInterpretation(target);
+    const raw = [
+      '# note.js interpret',
+      '',
+      '## 1. 我理解的目的（AI 自述）',
+      '见 note.js:1 与 note.js:999。',
+      '',
+      '### 步骤 1：导出',
+      '见 `note.js#a`。',
+    ].join('\n');
+    const res = finalizeFileInterpretation(prepared, { text: raw });
+    const written = fs.readFileSync(res.outputPath, 'utf8');
+    assert.match(written, /核验口径说明/);
+    assert.match(written, /不代表 AI 对该代码目的或逻辑的理解正确/);
+    assert.match(written, /note\.js:999 \[未核验\]/);
+    assert.match(written, /note\.js#a@1/);
+    assert.equal(res.verification.verified, 1);
+    assert.equal(res.verification.unverified, 1);
+    assert.equal(res.verification.anchorsResolved, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h 后台任务通过 session.append 写入 started 与 completed/error 进度事件', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-events-'));
+  try {
+    const okFile = path.join(dir, 'ok.js');
+    fs.writeFileSync(okFile, 'export const ok = 1;\n', 'utf8');
+    const appended = [];
+    const session = {
+      id: 'sess-progress',
+      append(type, data) {
+        appended.push({ type, data });
+        return { type, seq: appended.length, data };
+      },
+      snapshotEvents: () => [],
+    };
+
+    const okDef = makeCommandCtx(async () => '# ok interpret\n\n## 步骤\n步骤 1：导出常量 ok。\n');
+    const okRes = await okDef.handler({
+      rawInput: okFile,
+      commandId: 'cmd-ok-1',
+      signal: { aborted: false },
+      agent: { session },
+    });
+    assert.equal(okRes.kind, 'success');
+    await waitForPendingFileInterpretations();
+    const okEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
+    assert.equal(okEvents.length, 2);
+    assert.equal(okEvents[0].data.stage, 'started');
+    assert.equal(okEvents[0].data.jobId, 'cmd-ok-1');
+    assert.equal(okEvents[1].data.stage, 'completed');
+    assert.equal(okEvents[1].data.kind, 'success');
+    assert.equal(okEvents[1].data.jobId, 'cmd-ok-1');
+    assert.match(okEvents[1].data.text, /interpret 文档已写入/);
+
+    appended.length = 0;
+    const failDef = makeCommandCtx(async () => { throw new Error('model boom'); });
+    const failRes = await failDef.handler({
+      rawInput: okFile,
+      commandId: 'cmd-fail-1',
+      signal: { aborted: false },
+      agent: { session },
+    });
+    assert.equal(failRes.kind, 'success');
+    await waitForPendingFileInterpretations();
+    const failEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
+    assert.equal(failEvents.length, 2);
+    assert.equal(failEvents[1].data.stage, 'completed');
+    assert.equal(failEvents[1].data.kind, 'error');
+    assert.match(failEvents[1].data.text, /model boom/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('parseInterpretInput 区分三种模式：空=history、路径=posthoc、其余=task（任务不需要额外路径）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-parse-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const spacedDir = path.join(dir, 'my dir');
+    fs.mkdirSync(spacedDir);
+    const spacedFile = path.join(spacedDir, 'b.js');
+    fs.writeFileSync(spacedFile, 'export const b = 1;\n', 'utf8');
+
+    assert.deepEqual(parseInterpretInput('', dir), { mode: 'history' });
+    assert.deepEqual(parseInterpretInput('   ', dir), { mode: 'history' });
+    // 整段就是存在的路径 → 事后解读（文件/目录/带引号/含空格均可）
+    assert.deepEqual(parseInterpretInput(file, dir), { mode: 'posthoc', path: file });
+    assert.deepEqual(parseInterpretInput(`"${file}"`, dir), { mode: 'posthoc', path: file });
+    assert.deepEqual(parseInterpretInput(dir, dir), { mode: 'posthoc', path: dir });
+    assert.deepEqual(parseInterpretInput(spacedDir, dir), { mode: 'posthoc', path: spacedDir });
+    assert.deepEqual(parseInterpretInput(`"${spacedFile}"`, dir), { mode: 'posthoc', path: spacedFile });
+    // 其余输入都是任务：任务就是任务，不需要额外路径（工作区=会话 cwd，AI 自己决定写哪里）
+    assert.deepEqual(parseInterpretInput('把 foo 改成返回 2', dir), {
+      mode: 'task',
+      task: '把 foo 改成返回 2',
+    });
+    assert.deepEqual(parseInterpretInput('重构', dir), { mode: 'task', task: '重构' });
+    // 任务里提到路径也只是任务文本的一部分
+    assert.deepEqual(parseInterpretInput(`${file} 把 foo 改成返回 2`, dir), {
+      mode: 'task',
+      task: `${file} 把 foo 改成返回 2`,
+    });
+    assert.deepEqual(parseInterpretInput('a.js 改一下注释', dir), {
+      mode: 'task',
+      task: 'a.js 改一下注释',
+    });
+    // 含空白的任务里提到路径（带 / 或 \）仍是任务，不因提到路径被误判为事后解读
+    assert.deepEqual(parseInterpretInput('修复 src/foo.js 的 bug', dir), {
+      mode: 'task',
+      task: '修复 src/foo.js 的 bug',
+    });
+    assert.deepEqual(parseInterpretInput('改一下 C:\\proj\\a.js 的返回值', dir), {
+      mode: 'task',
+      task: '改一下 C:\\proj\\a.js 的返回值',
+    });
+    // 用引号包住的任务文本也是任务（引号内没有路径特征）
+    assert.deepEqual(parseInterpretInput('"修复登录"', dir), {
+      mode: 'task',
+      task: '"修复登录"',
+    });
+    assert.deepEqual(parseInterpretInput('no-such-file.js 做点什么', dir), {
+      mode: 'task',
+      task: 'no-such-file.js 做点什么',
+    });
+    // 看起来像路径（单段含分隔符/~/点开头/扩展名）却不存在 → 仍按事后解读，抛路径不存在，不误当任务
+    assert.deepEqual(parseInterpretInput('no-such-file.js', dir), { mode: 'posthoc', path: 'no-such-file.js' });
+    assert.deepEqual(parseInterpretInput('./no-such-dir', dir), { mode: 'posthoc', path: './no-such-dir' });
+    assert.deepEqual(parseInterpretInput('"C:\\no such\\path"', dir), {
+      mode: 'posthoc',
+      path: 'C:\\no such\\path',
+    });
+
+    // resolveTaskWorkspace 只解析工作区（会话 cwd）与自述输出路径，不读快照内容；
+    // 输出路径与 `/h <目录>` 事后解读同口径：<工作区>/<目录名>.interpret.md
+    const ws = resolveTaskWorkspace(dir);
+    assert.equal(ws.workspace, dir);
+    assert.equal(ws.outputPath, path.join(dir, `${path.basename(dir)}.interpret.md`));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('buildTaskSelfReportInstruction：两步指令、工作区与输出路径、6 节骨架与 5 个加粗标签齐全', async () => {
+  const text = buildTaskSelfReportInstruction({
+    workspace: 'C:\\proj',
+    outputPath: 'C:\\proj\\proj.interpret.md',
+    task: '把 foo 改成返回 2',
+  });
+  assert.match(text, /你既是本次任务的执行者，也是这份自述文档的作者/);
+  assert.match(text, /第一步：完成用户任务：把 foo 改成返回 2/);
+  assert.match(text, /当前工作区（目录）：C:\\proj/);
+  assert.match(text, /第二步：任务完成后，\*\*立即用文件写入工具\*\*把一份自述文档写到以下绝对路径/);
+  assert.match(text, /C:\\proj\\proj\.interpret\.md/);
+  assert.match(text, /当场写下，基于你刚才实际做的修改与读到的代码，不是事后旁观解读/);
+  for (const h of [
+    '## 1. 我理解的目的（AI 自述）',
+    '## 2. 它实际跑起来是什么样（一次运行推演）',
+    '## 3. 主链路总览与模块分工',
+    '## 4. 逐步实现详解',
+    '## 5. 我没把握 / 在猜的地方',
+    '## 6. 补充参考（数据流、配置与使用边界）',
+  ]) {
+    assert.ok(text.includes(h), `指令缺少固定标题：${h}`);
+  }
+  for (const b of [
+    '- **代码定位**：',
+    '- **输入与触发条件**：',
+    '- **具体实现机制**：',
+    '- **输出与去向**：',
+    '- **设计原因与边界异常**：',
+  ]) {
+    assert.ok(text.includes(b), `指令缺少固定加粗项：${b}`);
+  }
+  assert.match(text, /标签文字与加粗必须原样保留/);
+  assert.match(text, /必须列 3–5 条/);
+  assert.match(text, /以任务完成后的最终文件为准/);
+  assert.match(text, /相对当前工作区的路径/);
+  assert.match(text, /插件会在你本轮结束后自动核验文档里的行号\/符号并提示「写入完成」或「写入失败」/);
+});
+
+function makeTaskDoc() {
+  return [
+    '## 1. 我理解的目的（AI 自述）',
+    '把 foo 的返回值从 1 改成 2，供调用方使用。`a.js:1`',
+    '',
+    '## 2. 它实际跑起来是什么样（一次运行推演）',
+    '调用方调用 foo 得到 2。`a.js:1`',
+    '',
+    '## 3. 主链路总览与模块分工',
+    '只有一个文件。',
+    '',
+    '## 4. 逐步实现详解',
+    '### 步骤 1：修改 foo 返回值',
+    '- **代码定位**：`a.js#foo`（`a.js:1-3`）',
+    '- **输入与触发条件**：调用 foo。',
+    '- **具体实现机制**：函数体直接返回 2。',
+    '- **输出与去向**：返回给调用方。',
+    '- **设计原因与边界异常**：无副作用。',
+    '',
+    '## 5. 我没把握 / 在猜的地方',
+    '- 不确定是否还有别的调用方依赖旧返回值 1。',
+    '',
+    '## 6. 补充参考（数据流、配置与使用边界）',
+    '无。',
+    '',
+  ].join('\n');
+}
+
+function makeTaskAgent({ sessionId, cwd, appended, steered }) {
+  const session = {
+    id: sessionId,
+    header: { cwd },
+    append(type, data) {
+      appended.push({ type, data });
+      return { type, seq: appended.length, data };
+    },
+    snapshotEvents: () => [],
+  };
+  const agent = {
+    session,
+    steer(msg) {
+      steered.push(msg);
+    },
+  };
+  return { session, agent };
+}
+
+t('/h <任务>：steer 执行 AI 在当前工作区完成任务，turn/end 后核验其当场写的自述并落盘 slices', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-task-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    // 自述写到工作区（会话 cwd）里：<工作区>/<目录名>.interpret.md，不需要用户给路径
+    const outputPath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const appended = [];
+    const steered = [];
+    // 任务模式不应调用 config.chat（模型就是当前会话执行 AI 本身）
+    const def = makeCommandCtx(async () => {
+      throw new Error('task mode should not call config.chat');
+    });
+    const { session, agent } = makeTaskAgent({
+      sessionId: 'sess-task-1',
+      cwd: dir,
+      appended,
+      steered,
+    });
+
+    const res = await def.handler({
+      rawInput: '把 foo 改成返回 2',
+      commandId: 'cmd-task-1',
+      signal: { aborted: false },
+      agent,
+    });
+    assert.equal(res.kind, 'success');
+    assert.match(res.text, /已把任务交给当前会话的执行 AI：把 foo 改成返回 2/);
+    assert.ok(res.text.includes(`工作区：${dir}`));
+    assert.ok(res.text.includes(outputPath));
+    assert.equal(steered.length, 1);
+    const msg = steered[0];
+    assert.equal(msg.role, 'user');
+    assert.equal(msg.source?.kind, 'user');
+    assert.match(msg.content[0].text, /把 foo 改成返回 2/);
+    assert.ok(msg.content[0].text.includes(outputPath));
+    assert.ok(msg.content[0].text.includes(`当前工作区（目录）：${dir}`));
+
+    // started 进度事件（客户端据此显示「AI 正在工作」）
+    const startedEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
+    assert.equal(startedEvents.length, 1);
+    assert.equal(startedEvents[0].data.stage, 'started');
+    assert.equal(startedEvents[0].data.jobId, 'cmd-task-1');
+    assert.equal(startedEvents[0].data.outputPath, outputPath);
+    // 还没到 turn/end：不能提前核验/写文件
+    assert.equal(fs.existsSync(outputPath), false);
+
+    // 模拟执行 AI：先完成任务（改代码），再当场写自述文档
+    fs.writeFileSync(file, 'export function foo() {\n  return 2;\n}\n', 'utf8');
+    fs.writeFileSync(outputPath, makeTaskDoc(), 'utf8');
+
+    // 非 turn/end 事件不触发核验
+    def._sessionEvent(session, { type: 'step/end', data: {} });
+    await waitForPendingFileInterpretations();
+    assert.equal(appended.filter((e) => e.data?.stage === 'completed').length, 0);
+
+    // 本轮结束 → 自动核验
+    def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].data.kind, 'success');
+    assert.equal(completed[0].data.jobId, 'cmd-task-1');
+    assert.match(completed[0].data.text, /执行 AI 自述已核验并写入/);
+
+    const doc = fs.readFileSync(outputPath, 'utf8');
+    assert.match(doc, /核验口径说明/);
+    // 锚点由本地索引真值解析（基于任务完成后的最终文件）
+    assert.match(doc, /a\.js#foo@1/);
+    const slicesPath = `${outputPath}.slices.json`;
+    assert.equal(fs.existsSync(slicesPath), true);
+    const slices = JSON.parse(fs.readFileSync(slicesPath, 'utf8'));
+    assert.equal(slices.verification.anchorsResolved >= 1, true);
+    assert.equal(slices.verification.unverified, 0);
+
+    // 同一 turn/end 不会重复收尾（任务已从 pendingTaskReports 移除）
+    def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+    assert.equal(appended.filter((e) => e.data?.stage === 'completed').length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h <任务>：执行 AI 没写自述文档时写 error.txt 并提示写入失败', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-task-missing-'));
+  try {
+    const file = path.join(dir, 'b.js');
+    fs.writeFileSync(file, 'export const b = 1;\n', 'utf8');
+    const outputPath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const appended = [];
+    const steered = [];
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+    const { session, agent } = makeTaskAgent({
+      sessionId: 'sess-task-2',
+      cwd: dir,
+      appended,
+      steered,
+    });
+    const res = await def.handler({
+      rawInput: '把 b 改成 2',
+      commandId: 'cmd-task-2',
+      agent,
+    });
+    assert.equal(res.kind, 'success');
+    assert.equal(steered.length, 1);
+
+    // 执行 AI 本轮结束，但没写 outputPath
+    def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].data.kind, 'error');
+    assert.match(completed[0].data.text, /任务模式核验失败/);
+    assert.match(completed[0].data.text, /ERR_HISTORY_TASK_REPORT_MISSING/);
+    const errPath = `${outputPath}.error.txt`;
+    assert.equal(fs.existsSync(errPath), true);
+    assert.match(fs.readFileSync(errPath, 'utf8'), /ERR_HISTORY_TASK_REPORT_MISSING/);
+    assert.equal(fs.existsSync(outputPath), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h <任务>：会话没有 id 时按 cwd 退化匹配待收尾任务', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-task-noid-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const outputPath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const appended = [];
+    const steered = [];
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+    // 会话无 id，只有 header.cwd：待收尾键为 cwd:<workspace>，turn/end 事件也只能按 cwd 匹配
+    const session = {
+      header: { cwd: dir },
+      append(type, data) {
+        appended.push({ type, data });
+        return { type, seq: appended.length, data };
+      },
+      snapshotEvents: () => [],
+    };
+    const agent = { session, steer(msg) { steered.push(msg); } };
+
+    const res = await def.handler({ rawInput: '把 foo 改成返回 2', commandId: 'cmd-task-noid', agent });
+    assert.equal(res.kind, 'success');
+    assert.equal(steered.length, 1);
+
+    fs.writeFileSync(file, 'export function foo() {\n  return 2;\n}\n', 'utf8');
+    fs.writeFileSync(outputPath, makeTaskDoc(), 'utf8');
+    // 事件里的 session 同样没有 id，仅靠 cwd 匹配
+    def._sessionEvent({ header: { cwd: dir } }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].data.kind, 'success');
+    assert.match(fs.readFileSync(outputPath, 'utf8'), /a\.js#foo@1/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/h <任务>：宿主不支持 steer 时返回明确错误；重复发起任务会顶掉旧任务', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-task-edge-'));
+  try {
+    const file = path.join(dir, 'c.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const outputPath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+
+    // 1) 宿主会话没有 steer → 明确报错，不注册待收尾任务
+    const noSteer = await def.handler({
+      rawInput: '改 c',
+      commandId: 'cmd-task-nosteer',
+      agent: { session: { id: 'sess-nosteer', header: { cwd: dir }, append() {}, snapshotEvents: () => [] } },
+    });
+    assert.equal(noSteer.kind, 'error');
+    assert.match(noSteer.text, /ERR_HISTORY_STEER_UNAVAILABLE/);
+
+    // 2) 同一会话重复发起：新任务顶掉旧任务，turn/end 只收尾一次（jobId 是新任务的）
+    const appended = [];
+    const steered = [];
+    const { session, agent } = makeTaskAgent({
+      sessionId: 'sess-task-dup',
+      cwd: dir,
+      appended,
+      steered,
+    });
+    const r1 = await def.handler({ rawInput: '任务一', commandId: 'cmd-dup-1', agent });
+    assert.equal(r1.kind, 'success');
+    const r2 = await def.handler({ rawInput: '任务二', commandId: 'cmd-dup-2', agent });
+    assert.equal(r2.kind, 'success');
+    assert.equal(steered.length, 2);
+
+    fs.writeFileSync(outputPath, makeTaskDoc().replace(/a\.js/g, 'c.js'), 'utf8');
+    def._sessionEvent(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    assert.equal(completed.length, 1);
+    assert.equal(completed[0].data.jobId, 'cmd-dup-2');
+    assert.equal(completed[0].data.kind, 'success');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('client.js 通过 eventSource 接收后台完成事件（去重“正在工作”，且不遗漏写入完成/失败）', async () => {
+  const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+  let def;
+  const sandbox = {
+    window: { __ModuleLoader__: { load(d) { def = d; } } },
+    console,
+  };
+  vm.runInNewContext(src, sandbox, { filename: 'client.js' });
+  const plugin = def.factory(function () {
+    throw new Error('client.js 不应再依赖 React 或 slots');
+  });
+  const notices = [];
+  const listeners = {};
+  const conversation = {
+    input: {
+      for() {
+        return { notify(level, text) { notices.push({ level, text }); } };
+      },
+    },
+  };
+  const actx = { get(name) { return name === 'conversation' ? conversation : undefined; } };
+
+  // 模拟 DSH 客户端 SessionBinding.eventSource（ObservableSnapshot<SessionEventWindow>）
+  let windowSeq = 0;
+  let win = { entries: [], revision: 0, change: { kind: 'replace', entries: [] } };
+  const subs = new Set();
+  const eventSource = {
+    getSnapshot: () => win,
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+  };
+  function pushSessionEvent(type, data) {
+    const ev = { type, seq: ++windowSeq, time: Date.now(), data };
+    const entry = { type: 'event', event: ev };
+    win = { entries: [...win.entries, entry], revision: win.revision + 1, change: { kind: 'append', entries: [entry] } };
+    for (const fn of subs) fn();
+  }
+
+  const sessions = {
+    scope: () => actx,
+    binding: () => ({ sessionId: 'session-a', eventSource, ctx: actx }),
+  };
+  plugin.apply({
+    on(name, fn) { (listeners[name] ||= []).push(fn); },
+    get(name) { return name === 'sessions' ? sessions : undefined; },
+    sessions,
+  });
+
+  const cmdListener = listeners['command/executed'][0];
+  const startedText = '已开始后台生成 interpret 文档：C:\\tmp\\a.interpret.md';
+  // 1) command/executed 立即到达：弹出一次“AI 正在工作”
+  cmdListener('session-a', 'h', { kind: 'success', text: startedText });
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].text, /AI 正在工作/);
+
+  // 2) session 流里的 started 事件（内容相同）被去重，不重复弹窗
+  pushSessionEvent('ai-history/interpret-status', { jobId: 'j1', stage: 'started', kind: 'success', text: startedText });
+  assert.equal(notices.length, 1);
+
+  // 3) 后台写完：session 流里的 completed 事件触发“写入完成”
+  pushSessionEvent('ai-history/interpret-status', {
+    jobId: 'j1',
+    stage: 'completed',
+    kind: 'success',
+    text: 'interpret 文档已写入：C:\\tmp\\a.interpret.md（2345 字符）',
+  });
+  assert.equal(notices.length, 2);
+  assert.match(notices[1].text, /写入完成/);
+  assert.match(notices[1].text, /2345 字符/);
+
+  // 4) 后台失败：触发“写入失败”；无关事件类型被忽略
+  pushSessionEvent('command/done', { kind: 'success', text: 'unrelated' });
+  assert.equal(notices.length, 2);
+  pushSessionEvent('ai-history/interpret-status', {
+    jobId: 'j2',
+    stage: 'completed',
+    kind: 'error',
+    text: 'ai-history /h 生成失败：模型超时',
+  });
+  assert.equal(notices.length, 3);
+  assert.match(notices[2].text, /写入失败/);
+  assert.match(notices[2].text, /模型超时/);
+
+  // 5) 同一任务若之后又收到 command/executed completed（幂等），不重复弹完成通知
+  cmdListener('session-a', 'h', {
+    kind: 'error',
+    stage: 'completed',
+    text: 'ai-history /h 生成失败：模型超时',
+  });
+  assert.equal(notices.length, 3);
+
+  // 6) 任务模式（/h <任务>）：command/executed 的“已把任务交给执行 AI”也显示“AI 正在工作”，不误显示“已完成”
+  const taskStarted = '已把任务交给当前会话的执行 AI：把 foo 改成返回 2\n工作区：C:\\tmp\\proj';
+  cmdListener('session-a', 'h', { kind: 'success', text: taskStarted });
+  assert.equal(notices.length, 4);
+  assert.match(notices[3].text, /AI 正在工作/);
+  assert.doesNotMatch(notices[3].text, /已完成/);
+  // 同一 started 内容的 session 事件被去重
+  pushSessionEvent('ai-history/interpret-status', { jobId: 'j3', stage: 'started', kind: 'success', text: taskStarted });
+  assert.equal(notices.length, 4);
+  // 收尾完成 → 写入完成
+  pushSessionEvent('ai-history/interpret-status', {
+    jobId: 'j3',
+    stage: 'completed',
+    kind: 'success',
+    text: '执行 AI 自述已核验并写入：C:\\tmp\\proj\\proj.interpret.md（1234 字符）',
+  });
+  assert.equal(notices.length, 5);
+  assert.match(notices[4].text, /写入完成/);
+  assert.match(notices[4].text, /执行 AI 自述已核验并写入/);
 });
 
 // 逐个 await 执行

@@ -1,6 +1,6 @@
 {
   "name": "dsh-ai-history",
-  "version": "0.1.4",
+  "version": "0.1.8",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -47,10 +47,15 @@
     "lib/",
     "cordis.patch.yml",
     "README.md",
-    "README.en.md"
+    "README.en.md",
+    ".workbuddy-plugin/",
+    "ai.workbuddy/",
+    "skills/",
+    "workbuddy/"
   ],
   "scripts": {
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs && node test/workbuddy-adapter.mjs",
+    "workbuddy:pack": "node workbuddy/pack.mjs"
   },
   "engines": {
     "node": ">=20"

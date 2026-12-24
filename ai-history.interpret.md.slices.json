@@ -1,0 +1,3597 @@
+{
+  "target": "c:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history",
+  "kind": "directory",
+  "generatedAt": "2026-12-24T08:38:50.363Z",
+  "outputPath": "c:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history\\ai-history.interpret.md",
+  "files": [
+    {
+      "file": "index.js",
+      "size": 15562,
+      "chars": 13258,
+      "truncated": false,
+      "totalLines": 388,
+      "visibleLines": 388,
+      "kind": "code",
+      "score": 180,
+      "inDegree": 1,
+      "symbols": [
+        {
+          "symbol": "require",
+          "line": 33
+        },
+        {
+          "symbol": "PKG",
+          "line": 34
+        },
+        {
+          "symbol": "name",
+          "line": 35
+        },
+        {
+          "symbol": "version",
+          "line": 36
+        },
+        {
+          "symbol": "inject",
+          "line": 37
+        },
+        {
+          "symbol": "SLOT_ID",
+          "line": 39
+        },
+        {
+          "symbol": "SLOT_KIND",
+          "line": 40
+        },
+        {
+          "symbol": "CAPABILITIES",
+          "line": 41
+        },
+        {
+          "symbol": "GATEWAY_KEYS",
+          "line": 43
+        },
+        {
+          "symbol": "INTERPRET_STATUS_EVENT",
+          "line": 47
+        },
+        {
+          "symbol": "pendingFileInterpretations",
+          "line": 49
+        },
+        {
+          "symbol": "mergeConfig",
+          "line": 51
+        },
+        {
+          "symbol": "c",
+          "line": 52
+        },
+        {
+          "symbol": "out",
+          "line": 53
+        },
+        {
+          "symbol": "resolveChat",
+          "line": 69
+        },
+        {
+          "symbol": "viewOf",
+          "line": 75
+        },
+        {
+          "symbol": "lines",
+          "line": 76
+        },
+        {
+          "symbol": "candidates",
+          "line": 77
+        },
+        {
+          "symbol": "makeHistoryTool",
+          "line": 88
+        },
+        {
+          "symbol": "output",
+          "line": 125
+        },
+        {
+          "symbol": "makeHistoryAdapter",
+          "line": 138
+        },
+        {
+          "symbol": "HISTORY_TOOL",
+          "line": 150
+        },
+        {
+          "symbol": "HISTORY_ADAPTER",
+          "line": 151
+        },
+        {
+          "symbol": "apply",
+          "line": 157
+        },
+        {
+          "symbol": "cfg",
+          "line": 158
+        },
+        {
+          "symbol": "historyTool",
+          "line": 160
+        },
+        {
+          "symbol": "historyAdapter",
+          "line": 161
+        },
+        {
+          "symbol": "dispose",
+          "line": 166
+        },
+        {
+          "symbol": "invocationCwd",
+          "line": 260
+        },
+        {
+          "symbol": "session",
+          "line": 261
+        },
+        {
+          "symbol": "executeHistoryCommand",
+          "line": 276
+        },
+        {
+          "symbol": "rawInput",
+          "line": 277
+        },
+        {
+          "symbol": "inputPath",
+          "line": 278
+        },
+        {
+          "symbol": "chat",
+          "line": 281
+        },
+        {
+          "symbol": "prepared",
+          "line": 286
+        },
+        {
+          "symbol": "session",
+          "line": 287
+        },
+        {
+          "symbol": "jobId",
+          "line": 288
+        },
+        {
+          "symbol": "notifyStatus",
+          "line": 293
+        },
+        {
+          "symbol": "job",
+          "line": 309
+        },
+        {
+          "symbol": "rawResult",
+          "line": 311
+        },
+        {
+          "symbol": "result",
+          "line": 312
+        },
+        {
+          "symbol": "startedText",
+          "line": 336
+        },
+        {
+          "symbol": "session",
+          "line": 350
+        },
+        {
+          "symbol": "events",
+          "line": 351
+        },
+        {
+          "symbol": "bundle",
+          "line": 353
+        },
+        {
+          "symbol": "output",
+          "line": 357
+        },
+        {
+          "symbol": "waitForPendingFileInterpretations",
+          "line": 375
+        }
+      ]
+    },
+    {
+      "file": "client.js",
+      "size": 8389,
+      "chars": 7687,
+      "truncated": false,
+      "totalLines": 216,
+      "visibleLines": 216,
+      "kind": "code",
+      "score": 170,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "module",
+          "line": 21
+        },
+        {
+          "symbol": "STATUS_EVENT",
+          "line": 22
+        },
+        {
+          "symbol": "latest",
+          "line": 23
+        },
+        {
+          "symbol": "hostCtx",
+          "line": 24
+        },
+        {
+          "symbol": "lastSeqBySession",
+          "line": 25
+        },
+        {
+          "symbol": "subscribedSourceBySession",
+          "line": 26
+        },
+        {
+          "symbol": "disposers",
+          "line": 27
+        },
+        {
+          "symbol": "notifiedKeys",
+          "line": 28
+        },
+        {
+          "symbol": "notifiedOrder",
+          "line": 29
+        },
+        {
+          "symbol": "sessionsService",
+          "line": 31
+        },
+        {
+          "symbol": "s",
+          "line": 36
+        },
+        {
+          "symbol": "notify",
+          "line": 44
+        },
+        {
+          "symbol": "sessions",
+          "line": 46
+        },
+        {
+          "symbol": "actx",
+          "line": 48
+        },
+        {
+          "symbol": "conversation",
+          "line": 50
+        },
+        {
+          "symbol": "machine",
+          "line": 54
+        },
+        {
+          "symbol": "claimNotice",
+          "line": 64
+        },
+        {
+          "symbol": "oldest",
+          "line": 69
+        },
+        {
+          "symbol": "emitStatusNotice",
+          "line": 75
+        },
+        {
+          "symbol": "stage",
+          "line": 76
+        },
+        {
+          "symbol": "kind",
+          "line": 77
+        },
+        {
+          "symbol": "text",
+          "line": 78
+        },
+        {
+          "symbol": "maxSeqOf",
+          "line": 103
+        },
+        {
+          "symbol": "max",
+          "line": 104
+        },
+        {
+          "symbol": "ev",
+          "line": 107
+        },
+        {
+          "symbol": "handleWindow",
+          "line": 113
+        },
+        {
+          "symbol": "change",
+          "line": 115
+        },
+        {
+          "symbol": "list",
+          "line": 116
+        },
+        {
+          "symbol": "prevSeq",
+          "line": 120
+        },
+        {
+          "symbol": "maxSeq",
+          "line": 121
+        },
+        {
+          "symbol": "pending",
+          "line": 122
+        },
+        {
+          "symbol": "ev",
+          "line": 124
+        },
+        {
+          "symbol": "resolveEventSource",
+          "line": 135
+        },
+        {
+          "symbol": "binding",
+          "line": 136
+        },
+        {
+          "symbol": "actx",
+          "line": 146
+        },
+        {
+          "symbol": "ensureSessionSubscription",
+          "line": 155
+        },
+        {
+          "symbol": "sessions",
+          "line": 157
+        },
+        {
+          "symbol": "source",
+          "line": 159
+        },
+        {
+          "symbol": "unsub",
+          "line": 164
+        },
+        {
+          "symbol": "apply",
+          "line": 177
+        }
+      ]
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "size": 11477,
+      "chars": 10919,
+      "truncated": false,
+      "totalLines": 324,
+      "visibleLines": 324,
+      "kind": "code",
+      "score": 96,
+      "inDegree": 3,
+      "symbols": [
+        {
+          "symbol": "MAX_ASSISTANT_CHARS",
+          "line": 15
+        },
+        {
+          "symbol": "MAX_ARG_CHARS",
+          "line": 16
+        },
+        {
+          "symbol": "MAX_TOOL_RESULT_CHARS",
+          "line": 17
+        },
+        {
+          "symbol": "MAX_STEP_CHARS",
+          "line": 18
+        },
+        {
+          "symbol": "truncate",
+          "line": 20
+        },
+        {
+          "symbol": "text",
+          "line": 21
+        },
+        {
+          "symbol": "messageText",
+          "line": 26
+        },
+        {
+          "symbol": "eventData",
+          "line": 35
+        },
+        {
+          "symbol": "stringifyArgs",
+          "line": 39
+        },
+        {
+          "symbol": "stripOuterQuotes",
+          "line": 50
+        },
+        {
+          "symbol": "text",
+          "line": 51
+        },
+        {
+          "symbol": "first",
+          "line": 53
+        },
+        {
+          "symbol": "last",
+          "line": 54
+        },
+        {
+          "symbol": "buildHistoryBundleFromEvents",
+          "line": 68
+        },
+        {
+          "symbol": "runId",
+          "line": 69
+        },
+        {
+          "symbol": "userText",
+          "line": 73
+        },
+        {
+          "symbol": "turns",
+          "line": 79
+        },
+        {
+          "symbol": "activeTurn",
+          "line": 80
+        },
+        {
+          "symbol": "order",
+          "line": 81
+        },
+        {
+          "symbol": "activeModel",
+          "line": 82
+        },
+        {
+          "symbol": "anonymousSteps",
+          "line": 83
+        },
+        {
+          "symbol": "ensureTurn",
+          "line": 85
+        },
+        {
+          "symbol": "key",
+          "line": 86
+        },
+        {
+          "symbol": "turn",
+          "line": 87
+        },
+        {
+          "symbol": "ensureStep",
+          "line": 106
+        },
+        {
+          "symbol": "key",
+          "line": 107
+        },
+        {
+          "symbol": "step",
+          "line": 108
+        },
+        {
+          "symbol": "resolveTurn",
+          "line": 128
+        },
+        {
+          "symbol": "event",
+          "line": 136
+        },
+        {
+          "symbol": "type",
+          "line": 137
+        },
+        {
+          "symbol": "data",
+          "line": 138
+        },
+        {
+          "symbol": "turn",
+          "line": 142
+        },
+        {
+          "symbol": "turn",
+          "line": 148
+        },
+        {
+          "symbol": "kind",
+          "line": 151
+        },
+        {
+          "symbol": "sourceKind",
+          "line": 168
+        },
+        {
+          "symbol": "text",
+          "line": 170
+        },
+        {
+          "symbol": "turn",
+          "line": 172
+        },
+        {
+          "symbol": "model",
+          "line": 181
+        },
+        {
+          "symbol": "turn",
+          "line": 186
+        },
+        {
+          "symbol": "step",
+          "line": 187
+        },
+        {
+          "symbol": "turn",
+          "line": 192
+        },
+        {
+          "symbol": "step",
+          "line": 193
+        },
+        {
+          "symbol": "turn",
+          "line": 198
+        },
+        {
+          "symbol": "step",
+          "line": 199
+        },
+        {
+          "symbol": "text",
+          "line": 201
+        },
+        {
+          "symbol": "turn",
+          "line": 207
+        },
+        {
+          "symbol": "step",
+          "line": 208
+        },
+        {
+          "symbol": "callId",
+          "line": 209
+        },
+        {
+          "symbol": "turn",
+          "line": 218
+        },
+        {
+          "symbol": "step",
+          "line": 219
+        },
+        {
+          "symbol": "message",
+          "line": 220
+        },
+        {
+          "symbol": "isError",
+          "line": 221
+        },
+        {
+          "symbol": "callId",
+          "line": 222
+        },
+        {
+          "symbol": "text",
+          "line": 228
+        },
+        {
+          "symbol": "errorText",
+          "line": 229
+        },
+        {
+          "symbol": "turnsWithSteps",
+          "line": 247
+        },
+        {
+          "symbol": "endedTurns",
+          "line": 251
+        },
+        {
+          "symbol": "chosen",
+          "line": 252
+        },
+        {
+          "symbol": "userGoal",
+          "line": 254
+        },
+        {
+          "symbol": "completedSteps",
+          "line": 264
+        },
+        {
+          "symbol": "stepResults",
+          "line": 265
+        },
+        {
+          "symbol": "stepNumber",
+          "line": 266
+        },
+        {
+          "symbol": "stepId",
+          "line": 267
+        },
+        {
+          "symbol": "lines",
+          "line": 270
+        },
+        {
+          "symbol": "matched",
+          "line": 276
+        },
+        {
+          "symbol": "resultText",
+          "line": 278
+        },
+        {
+          "symbol": "unmatchedResults",
+          "line": 282
+        },
+        {
+          "symbol": "resultText",
+          "line": 286
+        },
+        {
+          "symbol": "turnFailed",
+          "line": 290
+        },
+        {
+          "symbol": "ok",
+          "line": 291
+        },
+        {
+          "symbol": "error",
+          "line": 292
+        },
+        {
+          "symbol": "result",
+          "line": 299
+        }
+      ]
+    },
+    {
+      "file": "lib/history.js",
+      "size": 23364,
+      "chars": 19502,
+      "truncated": false,
+      "totalLines": 490,
+      "visibleLines": 490,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "KNOWLEDGE_TYPES",
+          "line": 28
+        },
+        {
+          "symbol": "GENERIC_SOURCES",
+          "line": 29
+        },
+        {
+          "symbol": "MAX_EVIDENCE_CHARS",
+          "line": 30
+        },
+        {
+          "symbol": "MAX_FINDING_CHARS",
+          "line": 31
+        },
+        {
+          "symbol": "isNonEmptyString",
+          "line": 33
+        },
+        {
+          "symbol": "isPlaceholderString",
+          "line": 37
+        },
+        {
+          "symbol": "truncate",
+          "line": 41
+        },
+        {
+          "symbol": "s",
+          "line": 42
+        },
+        {
+          "symbol": "validateHistoryRunBundle",
+          "line": 51
+        },
+        {
+          "symbol": "errors",
+          "line": 53
+        },
+        {
+          "symbol": "isUsableEvidence",
+          "line": 114
+        },
+        {
+          "symbol": "title",
+          "line": 116
+        },
+        {
+          "symbol": "content",
+          "line": 117
+        },
+        {
+          "symbol": "source",
+          "line": 118
+        },
+        {
+          "symbol": "collectUsableEvidence",
+          "line": 127
+        },
+        {
+          "symbol": "list",
+          "line": 128
+        },
+        {
+          "symbol": "reviewFindingRef",
+          "line": 136
+        },
+        {
+          "symbol": "reviewId",
+          "line": 137
+        },
+        {
+          "symbol": "findingId",
+          "line": 138
+        },
+        {
+          "symbol": "collectReviewFindings",
+          "line": 144
+        },
+        {
+          "symbol": "verdicts",
+          "line": 145
+        },
+        {
+          "symbol": "out",
+          "line": 147
+        },
+        {
+          "symbol": "msg",
+          "line": 152
+        },
+        {
+          "symbol": "ref",
+          "line": 154
+        },
+        {
+          "symbol": "normalizedText",
+          "line": 169
+        },
+        {
+          "symbol": "buildSourceIndex",
+          "line": 179
+        },
+        {
+          "symbol": "index",
+          "line": 181
+        },
+        {
+          "symbol": "add",
+          "line": 182
+        },
+        {
+          "symbol": "key",
+          "line": 186
+        },
+        {
+          "symbol": "verdicts",
+          "line": 195
+        },
+        {
+          "symbol": "ref",
+          "line": 200
+        },
+        {
+          "symbol": "buildHistoryPrompt",
+          "line": 216
+        },
+        {
+          "symbol": "usableEvidence",
+          "line": 218
+        },
+        {
+          "symbol": "findings",
+          "line": 219
+        },
+        {
+          "symbol": "hasKnowledgeSource",
+          "line": 220
+        },
+        {
+          "symbol": "lines",
+          "line": 222
+        },
+        {
+          "symbol": "cp",
+          "line": 276
+        },
+        {
+          "symbol": "files",
+          "line": 286
+        },
+        {
+          "symbol": "rid",
+          "line": 305
+        },
+        {
+          "symbol": "vf",
+          "line": 307
+        },
+        {
+          "symbol": "fmsg",
+          "line": 312
+        },
+        {
+          "symbol": "ref",
+          "line": 314
+        },
+        {
+          "symbol": "sourceHint",
+          "line": 315
+        },
+        {
+          "symbol": "extractJsonValue",
+          "line": 346
+        },
+        {
+          "symbol": "text",
+          "line": 351
+        },
+        {
+          "symbol": "parseHistoryOutput",
+          "line": 370
+        },
+        {
+          "symbol": "obj",
+          "line": 374
+        },
+        {
+          "symbol": "checked",
+          "line": 375
+        },
+        {
+          "symbol": "output",
+          "line": 379
+        },
+        {
+          "symbol": "c",
+          "line": 386
+        },
+        {
+          "symbol": "normalizeChatText",
+          "line": 397
+        },
+        {
+          "symbol": "generateHistoryArtifact",
+          "line": 423
+        },
+        {
+          "symbol": "prompt",
+          "line": 429
+        },
+        {
+          "symbol": "rawResult",
+          "line": 430
+        },
+        {
+          "symbol": "text",
+          "line": 434
+        },
+        {
+          "symbol": "output",
+          "line": 439
+        },
+        {
+          "symbol": "sourceIndex",
+          "line": 441
+        },
+        {
+          "symbol": "hasKnowledgeSource",
+          "line": 442
+        },
+        {
+          "symbol": "c",
+          "line": 451
+        },
+        {
+          "symbol": "source",
+          "line": 452
+        },
+        {
+          "symbol": "excerpts",
+          "line": 453
+        },
+        {
+          "symbol": "evidence",
+          "line": 459
+        },
+        {
+          "symbol": "createCandidatePushService",
+          "line": 475
+        },
+        {
+          "symbol": "guarded",
+          "line": 479
+        },
+        {
+          "symbol": "payloads",
+          "line": 481
+        },
+        {
+          "symbol": "res",
+          "line": 482
+        },
+        {
+          "symbol": "KNOWLEDGE_TYPES",
+          "line": 489
+        },
+        {
+          "symbol": "validateKnowledgeCardDraft",
+          "line": 489
+        }
+      ]
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "size": 17030,
+      "chars": 13902,
+      "truncated": false,
+      "totalLines": 425,
+      "visibleLines": 425,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "CITATION_FALLBACK_RE",
+          "line": 16
+        },
+        {
+          "symbol": "ANCHOR_FALLBACK_RE",
+          "line": 17
+        },
+        {
+          "symbol": "normPath",
+          "line": 19
+        },
+        {
+          "symbol": "matchPath",
+          "line": 27
+        },
+        {
+          "symbol": "basename",
+          "line": 31
+        },
+        {
+          "symbol": "s",
+          "line": 32
+        },
+        {
+          "symbol": "i",
+          "line": 33
+        },
+        {
+          "symbol": "escapeRe",
+          "line": 37
+        },
+        {
+          "symbol": "isSuffixFragment",
+          "line": 48
+        },
+        {
+          "symbol": "f",
+          "line": 49
+        },
+        {
+          "symbol": "k",
+          "line": 51
+        },
+        {
+          "symbol": "i",
+          "line": 55
+        },
+        {
+          "symbol": "sep",
+          "line": 57
+        },
+        {
+          "symbol": "buildSnapshotIndex",
+          "line": 70
+        },
+        {
+          "symbol": "entries",
+          "line": 71
+        },
+        {
+          "symbol": "lines",
+          "line": 73
+        },
+        {
+          "symbol": "findEntry",
+          "line": 87
+        },
+        {
+          "symbol": "target",
+          "line": 88
+        },
+        {
+          "symbol": "base",
+          "line": 96
+        },
+        {
+          "symbol": "matches",
+          "line": 97
+        },
+        {
+          "symbol": "extractCitationsFromSnapshot",
+          "line": 115
+        },
+        {
+          "symbol": "text",
+          "line": 116
+        },
+        {
+          "symbol": "found",
+          "line": 117
+        },
+        {
+          "symbol": "seen",
+          "line": 118
+        },
+        {
+          "symbol": "variants",
+          "line": 121
+        },
+        {
+          "symbol": "paths",
+          "line": 128
+        },
+        {
+          "symbol": "rel",
+          "line": 130
+        },
+        {
+          "symbol": "re",
+          "line": 131
+        },
+        {
+          "symbol": "key",
+          "line": 136
+        },
+        {
+          "symbol": "start",
+          "line": 139
+        },
+        {
+          "symbol": "end",
+          "line": 140
+        },
+        {
+          "symbol": "isInsideInlineCode",
+          "line": 160
+        },
+        {
+          "symbol": "lineStart",
+          "line": 161
+        },
+        {
+          "symbol": "nl",
+          "line": 162
+        },
+        {
+          "symbol": "lineEnd",
+          "line": 163
+        },
+        {
+          "symbol": "open",
+          "line": 164
+        },
+        {
+          "symbol": "extractCitations",
+          "line": 185
+        },
+        {
+          "symbol": "text",
+          "line": 186
+        },
+        {
+          "symbol": "known",
+          "line": 187
+        },
+        {
+          "symbol": "out",
+          "line": 189
+        },
+        {
+          "symbol": "knownTexts",
+          "line": 191
+        },
+        {
+          "symbol": "knownPaths",
+          "line": 194
+        },
+        {
+          "symbol": "file",
+          "line": 197
+        },
+        {
+          "symbol": "start",
+          "line": 201
+        },
+        {
+          "symbol": "end",
+          "line": 203
+        },
+        {
+          "symbol": "fallbackText",
+          "line": 206
+        },
+        {
+          "symbol": "bodyIndex",
+          "line": 208
+        },
+        {
+          "symbol": "extractAnchors",
+          "line": 232
+        },
+        {
+          "symbol": "text",
+          "line": 233
+        },
+        {
+          "symbol": "out",
+          "line": 234
+        },
+        {
+          "symbol": "seen",
+          "line": 235
+        },
+        {
+          "symbol": "knownTexts",
+          "line": 236
+        },
+        {
+          "symbol": "knownPaths",
+          "line": 237
+        },
+        {
+          "symbol": "variants",
+          "line": 239
+        },
+        {
+          "symbol": "paths",
+          "line": 246
+        },
+        {
+          "symbol": "rel",
+          "line": 248
+        },
+        {
+          "symbol": "re",
+          "line": 249
+        },
+        {
+          "symbol": "key",
+          "line": 254
+        },
+        {
+          "symbol": "bare",
+          "line": 259
+        },
+        {
+          "symbol": "body",
+          "line": 260
+        },
+        {
+          "symbol": "file",
+          "line": 268
+        },
+        {
+          "symbol": "body",
+          "line": 271
+        },
+        {
+          "symbol": "bodyIndex",
+          "line": 273
+        },
+        {
+          "symbol": "resolveAnchors",
+          "line": 288
+        },
+        {
+          "symbol": "anchors",
+          "line": 289
+        },
+        {
+          "symbol": "resolved",
+          "line": 290
+        },
+        {
+          "symbol": "unresolved",
+          "line": 291
+        },
+        {
+          "symbol": "ordered",
+          "line": 295
+        },
+        {
+          "symbol": "text",
+          "line": 296
+        },
+        {
+          "symbol": "entry",
+          "line": 298
+        },
+        {
+          "symbol": "line",
+          "line": 299
+        },
+        {
+          "symbol": "reason",
+          "line": 300
+        },
+        {
+          "symbol": "hit",
+          "line": 302
+        },
+        {
+          "symbol": "replacement",
+          "line": 312
+        },
+        {
+          "symbol": "verifyCitations",
+          "line": 332
+        },
+        {
+          "symbol": "citations",
+          "line": 333
+        },
+        {
+          "symbol": "verified",
+          "line": 334
+        },
+        {
+          "symbol": "details",
+          "line": 335
+        },
+        {
+          "symbol": "entry",
+          "line": 337
+        },
+        {
+          "symbol": "status",
+          "line": 338
+        },
+        {
+          "symbol": "note",
+          "line": 339
+        },
+        {
+          "symbol": "totalLines",
+          "line": 348
+        },
+        {
+          "symbol": "verifyDocumentCitations",
+          "line": 380
+        },
+        {
+          "symbol": "entries",
+          "line": 381
+        },
+        {
+          "symbol": "text",
+          "line": 386
+        },
+        {
+          "symbol": "bad",
+          "line": 387
+        },
+        {
+          "symbol": "end",
+          "line": 391
+        },
+        {
+          "symbol": "expected",
+          "line": 392
+        },
+        {
+          "symbol": "tag",
+          "line": 397
+        }
+      ]
+    },
+    {
+      "file": "lib/contracts.js",
+      "size": 16960,
+      "chars": 15552,
+      "truncated": false,
+      "totalLines": 443,
+      "visibleLines": 443,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "PLACEHOLDER_RE",
+          "line": 15
+        },
+        {
+          "symbol": "isPlainObject",
+          "line": 19
+        },
+        {
+          "symbol": "hasPlaceholder",
+          "line": 24
+        },
+        {
+          "symbol": "checkNonEmptyString",
+          "line": 36
+        },
+        {
+          "symbol": "prefix",
+          "line": 37
+        },
+        {
+          "symbol": "raw",
+          "line": 38
+        },
+        {
+          "symbol": "trimmed",
+          "line": 43
+        },
+        {
+          "symbol": "checkFiniteNumber",
+          "line": 61
+        },
+        {
+          "symbol": "p",
+          "line": 62
+        },
+        {
+          "symbol": "raw",
+          "line": 63
+        },
+        {
+          "symbol": "checkEnum",
+          "line": 93
+        },
+        {
+          "symbol": "p",
+          "line": 94
+        },
+        {
+          "symbol": "raw",
+          "line": 95
+        },
+        {
+          "symbol": "checkStringArray",
+          "line": 112
+        },
+        {
+          "symbol": "p",
+          "line": 113
+        },
+        {
+          "symbol": "raw",
+          "line": 114
+        },
+        {
+          "symbol": "items",
+          "line": 120
+        },
+        {
+          "symbol": "el",
+          "line": 122
+        },
+        {
+          "symbol": "trimmed",
+          "line": 127
+        },
+        {
+          "symbol": "toLosslessJson",
+          "line": 155
+        },
+        {
+          "symbol": "out",
+          "line": 176
+        },
+        {
+          "symbol": "okResult",
+          "line": 192
+        },
+        {
+          "symbol": "failResult",
+          "line": 200
+        },
+        {
+          "symbol": "KNOWLEDGE_TYPES",
+          "line": 209
+        },
+        {
+          "symbol": "SAFE_KEY_RE",
+          "line": 210
+        },
+        {
+          "symbol": "SAFE_RUN_ID_RE",
+          "line": 211
+        },
+        {
+          "symbol": "validateKnowledgeCardDraft",
+          "line": 223
+        },
+        {
+          "symbol": "errors",
+          "line": 228
+        },
+        {
+          "symbol": "type",
+          "line": 229
+        },
+        {
+          "symbol": "title",
+          "line": 230
+        },
+        {
+          "symbol": "content",
+          "line": 231
+        },
+        {
+          "symbol": "evidence",
+          "line": 232
+        },
+        {
+          "symbol": "source",
+          "line": 233
+        },
+        {
+          "symbol": "origin",
+          "line": 234
+        },
+        {
+          "symbol": "toMemoryDomainCandidatePayload",
+          "line": 269
+        },
+        {
+          "symbol": "checked",
+          "line": 273
+        },
+        {
+          "symbol": "d",
+          "line": 277
+        },
+        {
+          "symbol": "metaTag",
+          "line": 278
+        },
+        {
+          "symbol": "validateHistoryOutput",
+          "line": 305
+        },
+        {
+          "symbol": "errors",
+          "line": 310
+        },
+        {
+          "symbol": "runId",
+          "line": 311
+        },
+        {
+          "symbol": "overallGuideMd",
+          "line": 312
+        },
+        {
+          "symbol": "historyMd",
+          "line": 313
+        },
+        {
+          "symbol": "summary",
+          "line": 314
+        },
+        {
+          "symbol": "normalizedCandidates",
+          "line": 320
+        },
+        {
+          "symbol": "c",
+          "line": 325
+        },
+        {
+          "symbol": "pd",
+          "line": 337
+        },
+        {
+          "symbol": "packName",
+          "line": 338
+        },
+        {
+          "symbol": "domains",
+          "line": 339
+        },
+        {
+          "symbol": "partsCount",
+          "line": 340
+        },
+        {
+          "symbol": "catalogYamlDraft",
+          "line": 341
+        },
+        {
+          "symbol": "manualDrafts",
+          "line": 343
+        },
+        {
+          "symbol": "m",
+          "line": 348
+        },
+        {
+          "symbol": "partId",
+          "line": 353
+        },
+        {
+          "symbol": "entriesMarkdown",
+          "line": 354
+        },
+        {
+          "symbol": "createGuardedMemorySink",
+          "line": 383
+        },
+        {
+          "symbol": "seenByRun",
+          "line": 388
+        },
+        {
+          "symbol": "seen",
+          "line": 398
+        },
+        {
+          "symbol": "valid",
+          "line": 405
+        },
+        {
+          "symbol": "newlySeen",
+          "line": 407
+        },
+        {
+          "symbol": "deduped",
+          "line": 408
+        },
+        {
+          "symbol": "checked",
+          "line": 411
+        },
+        {
+          "symbol": "d",
+          "line": 415
+        },
+        {
+          "symbol": "dedupKey",
+          "line": 416
+        }
+      ]
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "size": 40217,
+      "chars": 29273,
+      "truncated": false,
+      "totalLines": 799,
+      "visibleLines": 799,
+      "kind": "code",
+      "score": 76,
+      "inDegree": 1,
+      "symbols": [
+        {
+          "symbol": "MAX_SINGLE_CHARS",
+          "line": 36
+        },
+        {
+          "symbol": "MAX_DIR_CHARS",
+          "line": 40
+        },
+        {
+          "symbol": "MAX_PER_FILE_CHARS",
+          "line": 43
+        },
+        {
+          "symbol": "MIN_PER_FILE_CHARS",
+          "line": 44
+        },
+        {
+          "symbol": "MAX_READ_BYTES",
+          "line": 45
+        },
+        {
+          "symbol": "MAX_TREE_ENTRIES",
+          "line": 46
+        },
+        {
+          "symbol": "MAX_COLLECT_CANDIDATES",
+          "line": 49
+        },
+        {
+          "symbol": "MAX_DEPTH",
+          "line": 50
+        },
+        {
+          "symbol": "MAX_CANDIDATE_FILES",
+          "line": 53
+        },
+        {
+          "symbol": "IGNORED_DIRS",
+          "line": 55
+        },
+        {
+          "symbol": "BINARY_EXTS",
+          "line": 74
+        },
+        {
+          "symbol": "interpretOutputPath",
+          "line": 90
+        },
+        {
+          "symbol": "base",
+          "line": 92
+        },
+        {
+          "symbol": "isGeneratedArtifact",
+          "line": 98
+        },
+        {
+          "symbol": "resolveInputPath",
+          "line": 116
+        },
+        {
+          "symbol": "raw",
+          "line": 117
+        },
+        {
+          "symbol": "base",
+          "line": 126
+        },
+        {
+          "symbol": "target",
+          "line": 127
+        },
+        {
+          "symbol": "looksBinary",
+          "line": 140
+        },
+        {
+          "symbol": "n",
+          "line": 141
+        },
+        {
+          "symbol": "readTextFile",
+          "line": 148
+        },
+        {
+          "symbol": "stat",
+          "line": 149
+        },
+        {
+          "symbol": "length",
+          "line": 150
+        },
+        {
+          "symbol": "buf",
+          "line": 151
+        },
+        {
+          "symbol": "fd",
+          "line": 152
+        },
+        {
+          "symbol": "bytes",
+          "line": 153
+        },
+        {
+          "symbol": "slice",
+          "line": 159
+        },
+        {
+          "symbol": "totalLines",
+          "line": 164
+        },
+        {
+          "symbol": "full",
+          "line": 167
+        },
+        {
+          "symbol": "snapshotFile",
+          "line": 182
+        },
+        {
+          "symbol": "read",
+          "line": 186
+        },
+        {
+          "symbol": "text",
+          "line": 190
+        },
+        {
+          "symbol": "truncated",
+          "line": 191
+        },
+        {
+          "symbol": "totalLines",
+          "line": 195
+        },
+        {
+          "symbol": "selectByImportance",
+          "line": 241
+        },
+        {
+          "symbol": "keep",
+          "line": 249
+        },
+        {
+          "symbol": "coreQuota",
+          "line": 253
+        },
+        {
+          "symbol": "coreCount",
+          "line": 254
+        },
+        {
+          "symbol": "dropped",
+          "line": 264
+        },
+        {
+          "symbol": "keepFiles",
+          "line": 265
+        },
+        {
+          "symbol": "restFiles",
+          "line": 266
+        },
+        {
+          "symbol": "keepBudget",
+          "line": 267
+        },
+        {
+          "symbol": "selected",
+          "line": 268
+        },
+        {
+          "symbol": "restBudget",
+          "line": 279
+        },
+        {
+          "symbol": "c",
+          "line": 281
+        },
+        {
+          "symbol": "rankOf",
+          "line": 300
+        },
+        {
+          "symbol": "snapshotDirectory",
+          "line": 305
+        },
+        {
+          "symbol": "excluded",
+          "line": 306
+        },
+        {
+          "symbol": "candidates",
+          "line": 320
+        },
+        {
+          "symbol": "treeLines",
+          "line": 321
+        },
+        {
+          "symbol": "skipped",
+          "line": 322
+        },
+        {
+          "symbol": "treeTruncated",
+          "line": 323
+        },
+        {
+          "symbol": "collectOverflow",
+          "line": 324
+        },
+        {
+          "symbol": "seenDirs",
+          "line": 325
+        },
+        {
+          "symbol": "pushTreeLine",
+          "line": 327
+        },
+        {
+          "symbol": "collect",
+          "line": 332
+        },
+        {
+          "symbol": "abs",
+          "line": 344
+        },
+        {
+          "symbol": "relPath",
+          "line": 345
+        },
+        {
+          "symbol": "relPaths",
+          "line": 390
+        },
+        {
+          "symbol": "incoming",
+          "line": 391
+        },
+        {
+          "symbol": "scores",
+          "line": 392
+        },
+        {
+          "symbol": "ranked",
+          "line": 397
+        },
+        {
+          "symbol": "d",
+          "line": 398
+        },
+        {
+          "symbol": "preRead",
+          "line": 406
+        },
+        {
+          "symbol": "budgetInputs",
+          "line": 407
+        },
+        {
+          "symbol": "read",
+          "line": 409
+        },
+        {
+          "symbol": "budgets",
+          "line": 413
+        },
+        {
+          "symbol": "files",
+          "line": 418
+        },
+        {
+          "symbol": "totalChars",
+          "line": 419
+        },
+        {
+          "symbol": "readFailures",
+          "line": 420
+        },
+        {
+          "symbol": "budget",
+          "line": 422
+        },
+        {
+          "symbol": "read",
+          "line": 428
+        },
+        {
+          "symbol": "text",
+          "line": 434
+        },
+        {
+          "symbol": "truncated",
+          "line": 435
+        },
+        {
+          "symbol": "totalLines",
+          "line": 438
+        },
+        {
+          "symbol": "truncatedFiles",
+          "line": 461
+        },
+        {
+          "symbol": "selectedRels",
+          "line": 462
+        },
+        {
+          "symbol": "candidateRecords",
+          "line": 464
+        },
+        {
+          "symbol": "rel",
+          "line": 465
+        },
+        {
+          "symbol": "read",
+          "line": 466
+        },
+        {
+          "symbol": "dropReason",
+          "line": 467
+        },
+        {
+          "symbol": "coverage",
+          "line": 480
+        },
+        {
+          "symbol": "numberLines",
+          "line": 510
+        },
+        {
+          "symbol": "lines",
+          "line": 511
+        },
+        {
+          "symbol": "width",
+          "line": 512
+        },
+        {
+          "symbol": "buildFileInterpretPrompt",
+          "line": 520
+        },
+        {
+          "symbol": "lines",
+          "line": 521
+        },
+        {
+          "symbol": "symbolLines",
+          "line": 597
+        },
+        {
+          "symbol": "list",
+          "line": 600
+        },
+        {
+          "symbol": "vis",
+          "line": 607
+        },
+        {
+          "symbol": "total",
+          "line": 608
+        },
+        {
+          "symbol": "stripWrappingFence",
+          "line": 624
+        },
+        {
+          "symbol": "s",
+          "line": 625
+        },
+        {
+          "symbol": "fence",
+          "line": 626
+        },
+        {
+          "symbol": "prepareFileInterpretation",
+          "line": 638
+        },
+        {
+          "symbol": "resolved",
+          "line": 639
+        },
+        {
+          "symbol": "outputPath",
+          "line": 640
+        },
+        {
+          "symbol": "snapshot",
+          "line": 641
+        },
+        {
+          "symbol": "finalizeFileInterpretation",
+          "line": 661
+        },
+        {
+          "symbol": "rawText",
+          "line": 662
+        },
+        {
+          "symbol": "doc",
+          "line": 666
+        },
+        {
+          "symbol": "verified",
+          "line": 673
+        },
+        {
+          "symbol": "calibrationNote",
+          "line": 676
+        },
+        {
+          "symbol": "slicesPath",
+          "line": 682
+        },
+        {
+          "symbol": "slices",
+          "line": 683
+        },
+        {
+          "symbol": "reason",
+          "line": 740
+        },
+        {
+          "symbol": "err",
+          "line": 750
+        },
+        {
+          "symbol": "writeFileInterpretationError",
+          "line": 772
+        },
+        {
+          "symbol": "errorPath",
+          "line": 773
+        },
+        {
+          "symbol": "message",
+          "line": 774
+        },
+        {
+          "symbol": "generateFileInterpretation",
+          "line": 788
+        },
+        {
+          "symbol": "prepared",
+          "line": 792
+        },
+        {
+          "symbol": "rawResult",
+          "line": 793
+        }
+      ]
+    },
+    {
+      "file": "lib/code-importance.js",
+      "size": 9483,
+      "chars": 7871,
+      "truncated": false,
+      "totalLines": 224,
+      "visibleLines": 224,
+      "kind": "code",
+      "score": 76,
+      "inDegree": 1,
+      "symbols": [
+        {
+          "symbol": "CODE_EXTS",
+          "line": 15
+        },
+        {
+          "symbol": "DOC_EXTS",
+          "line": 22
+        },
+        {
+          "symbol": "ENTRY_NAMES",
+          "line": 24
+        },
+        {
+          "symbol": "CONFIG_NAMES",
+          "line": 31
+        },
+        {
+          "symbol": "isCodeFile",
+          "line": 36
+        },
+        {
+          "symbol": "isDocFile",
+          "line": 40
+        },
+        {
+          "symbol": "isConfigFile",
+          "line": 44
+        },
+        {
+          "symbol": "isEntryName",
+          "line": 49
+        },
+        {
+          "symbol": "countIncomingReferences",
+          "line": 60
+        },
+        {
+          "symbol": "incoming",
+          "line": 61
+        },
+        {
+          "symbol": "specs",
+          "line": 62
+        },
+        {
+          "symbol": "importLines",
+          "line": 75
+        },
+        {
+          "symbol": "escaped",
+          "line": 82
+        },
+        {
+          "symbol": "quoted",
+          "line": 83
+        },
+        {
+          "symbol": "extractSymbols",
+          "line": 98
+        },
+        {
+          "symbol": "lines",
+          "line": 99
+        },
+        {
+          "symbol": "out",
+          "line": 100
+        },
+        {
+          "symbol": "patterns",
+          "line": 101
+        },
+        {
+          "symbol": "line",
+          "line": 117
+        },
+        {
+          "symbol": "m",
+          "line": 119
+        },
+        {
+          "symbol": "sym",
+          "line": 123
+        },
+        {
+          "symbol": "scoreFiles",
+          "line": 147
+        },
+        {
+          "symbol": "scores",
+          "line": 148
+        },
+        {
+          "symbol": "name",
+          "line": 150
+        },
+        {
+          "symbol": "rel",
+          "line": 151
+        },
+        {
+          "symbol": "isCode",
+          "line": 152
+        },
+        {
+          "symbol": "isDoc",
+          "line": 153
+        },
+        {
+          "symbol": "isEntry",
+          "line": 154
+        },
+        {
+          "symbol": "isConfig",
+          "line": 155
+        },
+        {
+          "symbol": "depth",
+          "line": 156
+        },
+        {
+          "symbol": "score",
+          "line": 158
+        },
+        {
+          "symbol": "allocateCharBudget",
+          "line": 187
+        },
+        {
+          "symbol": "maxPerFile",
+          "line": 188
+        },
+        {
+          "symbol": "minPerFile",
+          "line": 189
+        },
+        {
+          "symbol": "sorted",
+          "line": 190
+        },
+        {
+          "symbol": "d",
+          "line": 191
+        },
+        {
+          "symbol": "budgets",
+          "line": 195
+        },
+        {
+          "symbol": "left",
+          "line": 196
+        },
+        {
+          "symbol": "fullLen",
+          "line": 200
+        },
+        {
+          "symbol": "floorUnit",
+          "line": 204
+        },
+        {
+          "symbol": "floor",
+          "line": 206
+        },
+        {
+          "symbol": "give",
+          "line": 207
+        },
+        {
+          "symbol": "cur",
+          "line": 215
+        },
+        {
+          "symbol": "target",
+          "line": 216
+        },
+        {
+          "symbol": "give",
+          "line": 218
+        }
+      ]
+    },
+    {
+      "file": "lib/llm.js",
+      "size": 3791,
+      "chars": 3547,
+      "truncated": false,
+      "totalLines": 110,
+      "visibleLines": 110,
+      "kind": "code",
+      "score": 76,
+      "inDegree": 1,
+      "symbols": [
+        {
+          "symbol": "LlmFail",
+          "line": 14
+        },
+        {
+          "symbol": "readGatewayPort",
+          "line": 21
+        },
+        {
+          "symbol": "p",
+          "line": 22
+        },
+        {
+          "symbol": "GATEWAY_DEFAULTS",
+          "line": 26
+        },
+        {
+          "symbol": "readApiKey",
+          "line": 34
+        },
+        {
+          "symbol": "env",
+          "line": 35
+        },
+        {
+          "symbol": "createGatewayChat",
+          "line": 50
+        },
+        {
+          "symbol": "c",
+          "line": 51
+        },
+        {
+          "symbol": "apiKey",
+          "line": 53
+        },
+        {
+          "symbol": "ctrl",
+          "line": 54
+        },
+        {
+          "symbol": "timer",
+          "line": 55
+        },
+        {
+          "symbol": "relay",
+          "line": 59
+        },
+        {
+          "symbol": "outer",
+          "line": 60
+        },
+        {
+          "symbol": "url",
+          "line": 65
+        },
+        {
+          "symbol": "res",
+          "line": 67
+        },
+        {
+          "symbol": "text",
+          "line": 81
+        },
+        {
+          "symbol": "json",
+          "line": 82
+        },
+        {
+          "symbol": "msg",
+          "line": 89
+        },
+        {
+          "symbol": "reason",
+          "line": 90
+        },
+        {
+          "symbol": "content",
+          "line": 93
+        }
+      ]
+    },
+    {
+      "file": "docs/verify-logic-claims.cjs",
+      "size": 36341,
+      "chars": 18589,
+      "truncated": true,
+      "totalLines": 669,
+      "visibleLines": 433,
+      "kind": "code",
+      "score": 66,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "fs",
+          "line": 24
+        },
+        {
+          "symbol": "os",
+          "line": 25
+        },
+        {
+          "symbol": "path",
+          "line": 26
+        },
+        {
+          "symbol": "ROOT",
+          "line": 28
+        },
+        {
+          "symbol": "useJson",
+          "line": 29
+        },
+        {
+          "symbol": "results",
+          "line": 33
+        },
+        {
+          "symbol": "currentGroup",
+          "line": 34
+        },
+        {
+          "symbol": "group",
+          "line": 36
+        },
+        {
+          "symbol": "check",
+          "line": 40
+        },
+        {
+          "symbol": "detail",
+          "line": 42
+        },
+        {
+          "symbol": "assert",
+          "line": 49
+        },
+        {
+          "symbol": "assertEqual",
+          "line": 53
+        },
+        {
+          "symbol": "srcText",
+          "line": 59
+        },
+        {
+          "symbol": "functionSource",
+          "line": 64
+        },
+        {
+          "symbol": "text",
+          "line": 65
+        },
+        {
+          "symbol": "re",
+          "line": 66
+        },
+        {
+          "symbol": "m",
+          "line": 67
+        },
+        {
+          "symbol": "parenOpen",
+          "line": 70
+        },
+        {
+          "symbol": "parenDepth",
+          "line": 71
+        },
+        {
+          "symbol": "parenClose",
+          "line": 72
+        },
+        {
+          "symbol": "open",
+          "line": 84
+        },
+        {
+          "symbol": "depth",
+          "line": 86
+        },
+        {
+          "symbol": "ch",
+          "line": 88
+        },
+        {
+          "symbol": "fi",
+          "line": 105
+        },
+        {
+          "symbol": "ci",
+          "line": 106
+        },
+        {
+          "symbol": "cv",
+          "line": 107
+        },
+        {
+          "symbol": "body",
+          "line": 114
+        },
+        {
+          "symbol": "body",
+          "line": 123
+        },
+        {
+          "symbol": "idx",
+          "line": 124
+        },
+        {
+          "symbol": "tail",
+          "line": 126
+        },
+        {
+          "symbol": "body",
+          "line": 132
+        },
+        {
+          "symbol": "body",
+          "line": 143
+        },
+        {
+          "symbol": "body",
+          "line": 151
+        },
+        {
+          "symbol": "dir",
+          "line": 158
+        },
+        {
+          "symbol": "f",
+          "line": 160
+        },
+        {
+          "symbol": "d",
+          "line": 163
+        },
+        {
+          "symbol": "dir",
+          "line": 177
+        },
+        {
+          "symbol": "prepared",
+          "line": 185
+        },
+        {
+          "symbol": "cov",
+          "line": 186
+        },
+        {
+          "symbol": "text",
+          "line": 199
+        },
+        {
+          "symbol": "collect",
+          "line": 202
+        },
+        {
+          "symbol": "body",
+          "line": 211
+        },
+        {
+          "symbol": "text",
+          "line": 223
+        },
+        {
+          "symbol": "body",
+          "line": 224
+        },
+        {
+          "symbol": "cands",
+          "line": 239
+        },
+        {
+          "symbol": "s",
+          "line": 247
+        },
+        {
+          "symbol": "body",
+          "line": 257
+        },
+        {
+          "symbol": "body",
+          "line": 264
+        },
+        {
+          "symbol": "body",
+          "line": 271
+        },
+        {
+          "symbol": "sortBody",
+          "line": 279
+        },
+        {
+          "symbol": "covBody",
+          "line": 284
+        },
+        {
+          "symbol": "text",
+          "line": 290
+        },
+        {
+          "symbol": "body",
+          "line": 298
+        },
+        {
+          "symbol": "cands",
+          "line": 303
+        },
+        {
+          "symbol": "budgets",
+          "line": 310
+        },
+        {
+          "symbol": "body",
+          "line": 321
+        },
+        {
+          "symbol": "totalIdx",
+          "line": 325
+        },
+        {
+          "symbol": "lastRetIdx",
+          "line": 326
+        },
+        {
+          "symbol": "single",
+          "line": 333
+        },
+        {
+          "symbol": "dir",
+          "line": 335
+        },
+        {
+          "symbol": "dir",
+          "line": 341
+        },
+        {
+          "symbol": "lines",
+          "line": 343
+        },
+        {
+          "symbol": "file",
+          "line": 344
+        },
+        {
+          "symbol": "prepared",
+          "line": 346
+        },
+        {
+          "symbol": "f",
+          "line": 347
+        },
+        {
+          "symbol": "body",
+          "line": 361
+        },
+        {
+          "symbol": "body",
+          "line": 371
+        },
+        {
+          "symbol": "body",
+          "line": 380
+        },
+        {
+          "symbol": "body",
+          "line": 389
+        },
+        {
+          "symbol": "body",
+          "line": 397
+        },
+        {
+          "symbol": "body",
+          "line": 422
+        },
+        {
+          "symbol": "dir",
+          "line": 430
+        },
+        {
+          "symbol": "file",
+          "line": 432
+        }
+      ]
+    },
+    {
+      "file": "docs/cross-check-doc.cjs",
+      "size": 8559,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 210,
+      "visibleLines": 39,
+      "kind": "code",
+      "score": 66,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "fs",
+          "line": 16
+        },
+        {
+          "symbol": "path",
+          "line": 17
+        },
+        {
+          "symbol": "ROOT",
+          "line": 19
+        },
+        {
+          "symbol": "DOC",
+          "line": 20
+        },
+        {
+          "symbol": "VERIFY",
+          "line": 21
+        },
+        {
+          "symbol": "doc",
+          "line": 23
+        },
+        {
+          "symbol": "docLines",
+          "line": 24
+        },
+        {
+          "symbol": "problems",
+          "line": 26
+        },
+        {
+          "symbol": "checked",
+          "line": 27
+        },
+        {
+          "symbol": "srcLines",
+          "line": 29
+        },
+        {
+          "symbol": "p",
+          "line": 30
+        },
+        {
+          "symbol": "lineAnchorRe",
+          "line": 39
+        }
+      ]
+    },
+    {
+      "file": "docs/mutation-check.cjs",
+      "size": 4036,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 108,
+      "visibleLines": 42,
+      "kind": "code",
+      "score": 66,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "fs",
+          "line": 14
+        },
+        {
+          "symbol": "path",
+          "line": 15
+        },
+        {
+          "symbol": "ROOT",
+          "line": 18
+        },
+        {
+          "symbol": "VERIFY",
+          "line": 19
+        },
+        {
+          "symbol": "MUTATIONS",
+          "line": 22
+        }
+      ]
+    },
+    {
+      "file": "package.json",
+      "size": 1266,
+      "chars": 1188,
+      "truncated": false,
+      "totalLines": 59,
+      "visibleLines": 59,
+      "kind": "config",
+      "score": 65,
+      "inDegree": 1,
+      "symbols": []
+    },
+    {
+      "file": "test/run.mjs",
+      "size": 85415,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 2078,
+      "visibleLines": 45,
+      "kind": "code",
+      "score": 51,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "passed",
+          "line": 39
+        },
+        {
+          "symbol": "failed",
+          "line": 40
+        },
+        {
+          "symbol": "queue",
+          "line": 41
+        },
+        {
+          "symbol": "t",
+          "line": 42
+        },
+        {
+          "symbol": "at",
+          "line": 45
+        }
+      ]
+    },
+    {
+      "file": "README.md",
+      "size": 18056,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 183,
+      "visibleLines": 29,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "README.en.md",
+      "size": 6526,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 119,
+      "visibleLines": 25,
+      "kind": "doc",
+      "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "LICENSE",
+      "size": 1063,
+      "chars": 1063,
+      "truncated": false,
+      "totalLines": 22,
+      "visibleLines": 22,
+      "kind": "config",
+      "score": 30,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "docs/guide/01-entry-and-pipeline.md",
+      "size": 13441,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 212,
+      "visibleLines": 36,
+      "kind": "doc",
+      "score": 27,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "cordis.patch.yml",
+      "size": 547,
+      "chars": 435,
+      "truncated": false,
+      "totalLines": 11,
+      "visibleLines": 11,
+      "kind": "config",
+      "score": 27,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": ".gitignore",
+      "size": 14,
+      "chars": 14,
+      "truncated": false,
+      "totalLines": 2,
+      "visibleLines": 2,
+      "kind": "config",
+      "score": 11,
+      "inDegree": 0,
+      "symbols": []
+    }
+  ],
+  "candidates": [
+    {
+      "file": "index.js",
+      "size": 15562,
+      "score": 180,
+      "inDegree": 1,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "client.js",
+      "size": 8389,
+      "score": 170,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "size": 11477,
+      "score": 96,
+      "inDegree": 3,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/history.js",
+      "size": 23364,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "size": 17030,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/contracts.js",
+      "size": 16960,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "size": 40217,
+      "score": 76,
+      "inDegree": 1,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/code-importance.js",
+      "size": 9483,
+      "score": 76,
+      "inDegree": 1,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "lib/llm.js",
+      "size": 3791,
+      "score": 76,
+      "inDegree": 1,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/verify-logic-claims.cjs",
+      "size": 36341,
+      "score": 66,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/cross-check-doc.cjs",
+      "size": 8559,
+      "score": 66,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/mutation-check.cjs",
+      "size": 4036,
+      "score": 66,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "package.json",
+      "size": 1266,
+      "score": 65,
+      "inDegree": 1,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test/run.mjs",
+      "size": 85415,
+      "score": 51,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "README.md",
+      "size": 18056,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "README.en.md",
+      "size": 6526,
+      "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "LICENSE",
+      "size": 1063,
+      "score": 30,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "docs/guide/01-entry-and-pipeline.md",
+      "size": 13441,
+      "score": 27,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "cordis.patch.yml",
+      "size": 547,
+      "score": 27,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": ".gitignore",
+      "size": 14,
+      "score": 11,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    }
+  ],
+  "coverage": {
+    "candidates": 20,
+    "collectOverflow": 0,
+    "selected": 20,
+    "droppedByLimit": 0,
+    "droppedByLimitNames": [],
+    "truncatedFiles": [
+      {
+        "file": "docs/verify-logic-claims.cjs",
+        "chars": 18589,
+        "size": 36341,
+        "totalLines": 669,
+        "visibleLines": 433
+      },
+      {
+        "file": "docs/cross-check-doc.cjs",
+        "chars": 1200,
+        "size": 8559,
+        "totalLines": 210,
+        "visibleLines": 39
+      },
+      {
+        "file": "docs/mutation-check.cjs",
+        "chars": 1200,
+        "size": 4036,
+        "totalLines": 108,
+        "visibleLines": 42
+      },
+      {
+        "file": "test/run.mjs",
+        "chars": 1200,
+        "size": 85415,
+        "totalLines": 2078,
+        "visibleLines": 45
+      },
+      {
+        "file": "README.md",
+        "chars": 1200,
+        "size": 18056,
+        "totalLines": 183,
+        "visibleLines": 29
+      },
+      {
+        "file": "README.en.md",
+        "chars": 1200,
+        "size": 6526,
+        "totalLines": 119,
+        "visibleLines": 25
+      },
+      {
+        "file": "docs/guide/01-entry-and-pipeline.md",
+        "chars": 1200,
+        "size": 13441,
+        "totalLines": 212,
+        "visibleLines": 36
+      }
+    ],
+    "scores": {
+      "index.js": 180,
+      "client.js": 170,
+      "lib/session-bundle.js": 96,
+      "lib/history.js": 86,
+      "lib/citation-verify.js": 86,
+      "lib/contracts.js": 86,
+      "lib/file-interpret.js": 76,
+      "lib/code-importance.js": 76,
+      "lib/llm.js": 76,
+      "docs/verify-logic-claims.cjs": 66,
+      "docs/cross-check-doc.cjs": 66,
+      "docs/mutation-check.cjs": 66,
+      "package.json": 65,
+      "test/run.mjs": 51,
+      "README.md": 35,
+      "README.en.md": 35,
+      "LICENSE": 30,
+      "docs/guide/01-entry-and-pipeline.md": 27,
+      "cordis.patch.yml": 27,
+      ".gitignore": 11
+    }
+  },
+  "citations": [
+    {
+      "file": "index.js",
+      "line": 1,
+      "endLine": 17,
+      "status": "verified"
+    },
+    {
+      "file": "lib/history.js",
+      "line": 11,
+      "endLine": 16,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 276,
+      "endLine": 286,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 638,
+      "endLine": 650,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 305,
+      "endLine": 387,
+      "status": "verified"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "line": 147,
+      "endLine": 172,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 520,
+      "endLine": 622,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 309,
+      "endLine": 343,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 661,
+      "endLine": 765,
+      "status": "verified"
+    },
+    {
+      "file": "client.js",
+      "line": 177,
+      "endLine": 204,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 157,
+      "endLine": 258,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 51,
+      "endLine": 63,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 69,
+      "endLine": 73,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 276,
+      "endLine": 372,
+      "status": "verified"
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "line": 50,
+      "endLine": 62,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 638,
+      "endLine": 650,
+      "status": "verified"
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "line": 68,
+      "endLine": 323,
+      "status": "verified"
+    },
+    {
+      "file": "lib/history.js",
+      "line": 423,
+      "endLine": 468,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 75,
+      "endLine": 85,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 638,
+      "endLine": 650,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 116,
+      "endLine": 138,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 90,
+      "endLine": 96,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 305,
+      "endLine": 508,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 182,
+      "endLine": 224,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 148,
+      "endLine": 180,
+      "status": "verified"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "line": 98,
+      "endLine": 133,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 305,
+      "endLine": 508,
+      "status": "verified"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "line": 60,
+      "endLine": 91,
+      "status": "verified"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "line": 147,
+      "endLine": 172,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 241,
+      "endLine": 303,
+      "status": "verified"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "line": 187,
+      "endLine": 223,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 520,
+      "endLine": 622,
+      "status": "verified"
+    },
+    {
+      "file": "lib/llm.js",
+      "line": 50,
+      "endLine": 109,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 276,
+      "endLine": 372,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 772,
+      "endLine": 781,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 661,
+      "endLine": 765,
+      "status": "verified"
+    },
+    {
+      "file": "lib/history.js",
+      "line": 397,
+      "endLine": 414,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 380,
+      "endLine": 424,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 70,
+      "endLine": 85,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 288,
+      "endLine": 319,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 332,
+      "endLine": 368,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 185,
+      "endLine": 224,
+      "status": "verified"
+    },
+    {
+      "file": "client.js",
+      "line": 177,
+      "endLine": 204,
+      "status": "verified"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "client.js",
+      "symbol": "apply",
+      "line": 177,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "symbol": "verifyCitations",
+      "line": 332,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "symbol": "resolveAnchors",
+      "line": 288,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "symbol": "buildSnapshotIndex",
+      "line": 70,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "symbol": "verifyDocumentCitations",
+      "line": 380,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/history.js",
+      "symbol": "normalizeChatText",
+      "line": 397,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "finalizeFileInterpretation",
+      "line": 661,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "writeFileInterpretationError",
+      "line": 772,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "executeHistoryCommand",
+      "line": 276,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/llm.js",
+      "symbol": "createGatewayChat",
+      "line": 50,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "buildFileInterpretPrompt",
+      "line": 520,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "symbol": "allocateCharBudget",
+      "line": 187,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "selectByImportance",
+      "line": 241,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "symbol": "scoreFiles",
+      "line": 147,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "symbol": "countIncomingReferences",
+      "line": 60,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "snapshotDirectory",
+      "line": 305,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/code-importance.js",
+      "symbol": "extractSymbols",
+      "line": 98,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "readTextFile",
+      "line": 148,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "snapshotFile",
+      "line": 182,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "snapshotDirectory",
+      "line": 305,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "interpretOutputPath",
+      "line": 90,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "resolveInputPath",
+      "line": 116,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "prepareFileInterpretation",
+      "line": 638,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "viewOf",
+      "line": 75,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/history.js",
+      "symbol": "generateHistoryArtifact",
+      "line": 423,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "symbol": "buildHistoryBundleFromEvents",
+      "line": 68,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "prepareFileInterpretation",
+      "line": 638,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/session-bundle.js",
+      "symbol": "stripOuterQuotes",
+      "line": 50,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "executeHistoryCommand",
+      "line": 276,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "resolveChat",
+      "line": 69,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "mergeConfig",
+      "line": 51,
+      "status": "resolved"
+    },
+    {
+      "file": "index.js",
+      "symbol": "apply",
+      "line": 157,
+      "status": "resolved"
+    }
+  ],
+  "unresolvedAnchors": [],
+  "verification": {
+    "verified": 43,
+    "unverified": 0,
+    "unverifiable": 0,
+    "anchorsResolved": 32,
+    "anchorsUnresolved": 0
+  }
+}

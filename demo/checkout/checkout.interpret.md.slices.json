@@ -1,0 +1,409 @@
+{
+  "target": "C:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history\\demo\\checkout",
+  "kind": "directory",
+  "generatedAt": "2026-12-24T10:49:13.134Z",
+  "outputPath": "C:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history\\demo\\checkout\\checkout.interpret.md",
+  "files": [
+    {
+      "file": "src/pricing.js",
+      "size": 2645,
+      "chars": 2281,
+      "truncated": false,
+      "totalLines": 72,
+      "visibleLines": 72,
+      "kind": "code",
+      "score": 86,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "COUPON_CAP_CENTS",
+          "line": 8
+        },
+        {
+          "symbol": "toCents",
+          "line": 10
+        },
+        {
+          "symbol": "assertQty",
+          "line": 14
+        },
+        {
+          "symbol": "e",
+          "line": 16
+        },
+        {
+          "symbol": "couponCutCents",
+          "line": 22
+        },
+        {
+          "symbol": "cut",
+          "line": 24
+        },
+        {
+          "symbol": "cap",
+          "line": 37
+        },
+        {
+          "symbol": "calculateTotal",
+          "line": 49
+        },
+        {
+          "symbol": "items",
+          "line": 50
+        },
+        {
+          "symbol": "subtotalCents",
+          "line": 51
+        },
+        {
+          "symbol": "member",
+          "line": 57
+        },
+        {
+          "symbol": "memberRate",
+          "line": 58
+        },
+        {
+          "symbol": "memberCutCents",
+          "line": 60
+        },
+        {
+          "symbol": "afterMemberCents",
+          "line": 61
+        },
+        {
+          "symbol": "couponCut",
+          "line": 62
+        },
+        {
+          "symbol": "totalCents",
+          "line": 64
+        }
+      ]
+    },
+    {
+      "file": "test.js",
+      "size": 2021,
+      "chars": 1813,
+      "truncated": false,
+      "totalLines": 62,
+      "visibleLines": 62,
+      "kind": "code",
+      "score": 70,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "r1",
+          "line": 5
+        },
+        {
+          "symbol": "r2",
+          "line": 13
+        },
+        {
+          "symbol": "r3",
+          "line": 21
+        },
+        {
+          "symbol": "r5",
+          "line": 34
+        },
+        {
+          "symbol": "r6",
+          "line": 43
+        },
+        {
+          "symbol": "r7",
+          "line": 52
+        }
+      ]
+    },
+    {
+      "file": "README.md",
+      "size": 624,
+      "chars": 416,
+      "truncated": false,
+      "totalLines": 29,
+      "visibleLines": 29,
+      "kind": "doc",
+      "score": 33,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "result",
+          "line": 10
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "file": "src/pricing.js",
+      "size": 2645,
+      "score": 86,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "test.js",
+      "size": 2021,
+      "score": 70,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "README.md",
+      "size": 624,
+      "score": 33,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    }
+  ],
+  "coverage": {
+    "candidates": 3,
+    "collectOverflow": 0,
+    "selected": 3,
+    "droppedByLimit": 0,
+    "droppedByLimitNames": [],
+    "truncatedFiles": [],
+    "scores": {
+      "src/pricing.js": 86,
+      "test.js": 70,
+      "README.md": 33
+    }
+  },
+  "citations": [
+    {
+      "file": "src/pricing.js",
+      "line": 4,
+      "endLine": 5,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 22,
+      "endLine": 39,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 46,
+      "endLine": 46,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 56,
+      "endLine": 62,
+      "status": "verified"
+    },
+    {
+      "file": "README.md",
+      "line": 18,
+      "endLine": 23,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 1,
+      "endLine": 31,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 33,
+      "endLine": 40,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 49,
+      "endLine": 55,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 57,
+      "endLine": 62,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 22,
+      "endLine": 39,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 64,
+      "endLine": 70,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 40,
+      "endLine": 40,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 42,
+      "endLine": 61,
+      "status": "verified"
+    },
+    {
+      "file": "README.md",
+      "line": 18,
+      "endLine": 23,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 8,
+      "endLine": 71,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 1,
+      "endLine": 61,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 49,
+      "endLine": 71,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 22,
+      "endLine": 39,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 10,
+      "endLine": 12,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 14,
+      "endLine": 20,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 8,
+      "endLine": 8,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 49,
+      "endLine": 71,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 33,
+      "endLine": 61,
+      "status": "verified"
+    },
+    {
+      "file": "test.js",
+      "line": 34,
+      "endLine": 34,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 29,
+      "endLine": 31,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 30,
+      "endLine": 31,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 59,
+      "endLine": 59,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 46,
+      "endLine": 46,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 34,
+      "endLine": 34,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 45,
+      "endLine": 45,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 36,
+      "endLine": 38,
+      "status": "verified"
+    },
+    {
+      "file": "src/pricing.js",
+      "line": 8,
+      "endLine": 8,
+      "status": "verified"
+    }
+  ],
+  "anchors": [
+    {
+      "file": "src/pricing.js",
+      "symbol": "calculateTotal",
+      "line": 49,
+      "status": "resolved"
+    },
+    {
+      "file": "src/pricing.js",
+      "symbol": "toCents",
+      "line": 10,
+      "status": "resolved"
+    },
+    {
+      "file": "src/pricing.js",
+      "symbol": "couponCutCents",
+      "line": 22,
+      "status": "resolved"
+    },
+    {
+      "file": "src/pricing.js",
+      "symbol": "calculateTotal",
+      "line": 49,
+      "status": "resolved"
+    }
+  ],
+  "unresolvedAnchors": [],
+  "verification": {
+    "verified": 32,
+    "unverified": 0,
+    "unverifiable": 0,
+    "anchorsResolved": 4,
+    "anchorsUnresolved": 0
+  }
+}

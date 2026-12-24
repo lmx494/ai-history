@@ -18,13 +18,17 @@
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 
 import { generateHistoryArtifact, createCandidatePushService } from './lib/history.js';
-import { buildHistoryBundleFromEvents, stripOuterQuotes } from './lib/session-bundle.js';
+import { buildHistoryBundleFromEvents } from './lib/session-bundle.js';
 import {
   prepareFileInterpretation,
   finalizeFileInterpretation,
   writeFileInterpretationError,
+  parseInterpretInput,
+  resolveTaskWorkspace,
+  buildTaskSelfReportInstruction,
 } from './lib/file-interpret.js';
 import { toLosslessJson } from './lib/contracts.js';
 import { createGatewayChat } from './lib/llm.js';
@@ -40,8 +44,14 @@ const SLOT_KIND = 'history';
 const CAPABILITIES = ['generate_history_artifact'];
 
 const GATEWAY_KEYS = ['baseUrl', 'apiKeyFile', 'apiKey', 'historyModel', 'historyTimeoutMs'];
+// /h 后台任务进度事件：写入 session 日志（log-only，不进模型上下文），
+// 由宿主实时流式同步到浏览器客户端的 session.eventSource。
+// 注意：不能靠服务端 ctx.emit('command/executed')——那是浏览器本地事件，服务端发出客户端收不到。
+const INTERPRET_STATUS_EVENT = 'ai-history/interpret-status';
 // 后台文件解读任务：/h <路径> 立即返回，模型生成在后台完成；供测试等待全部落盘。
 const pendingFileInterpretations = new Set();
+// 任务模式（/h <任务>）：等待当前会话执行 AI 本轮结束（turn/end）后核验其当场写的自述文档。
+const TASK_REPORT_TIMEOUT_MS = 45 * 60 * 1000;
 
 function mergeConfig(config) {
   const c = config && typeof config === 'object' ? config : {};
@@ -154,6 +164,31 @@ export function apply(ctx, config) {
   if (!cfg.enabled) return;
   const historyTool = makeHistoryTool(cfg);
   const historyAdapter = makeHistoryAdapter(cfg);
+  // 任务模式待收尾表：key = `sid:<sessionId>` 或 `cwd:<workspace>`；按 apply 实例隔离，避免多次 apply 串话。
+  const pendingTaskReports = new Map();
+
+  // 监听会话事件：执行 AI 本轮结束（turn/end）时，核验它在任务模式下当场写下的自述文档。
+  try {
+    if (typeof ctx.on === 'function') {
+      ctx.on('session/event', (session, event) => {
+        try {
+          if (!isTurnEndEvent(event)) return;
+          const hit = findTaskReportJob(pendingTaskReports, session);
+          if (!hit) return;
+          pendingTaskReports.delete(hit.key);
+          if (hit.job.timer) clearTimeout(hit.job.timer);
+          // 收尾核验也纳入 pendingFileInterpretations，waitForPendingFileInterpretations 可等到它结束
+          const job = processTaskReportJob(hit.job);
+          pendingFileInterpretations.add(job);
+          void job.finally(() => pendingFileInterpretations.delete(job));
+        } catch (e) {
+          ctx.logger?.warn?.(`[ai-history] /h 任务模式处理 turn/end 失败：${String(e?.message || e)}`);
+        }
+      });
+    }
+  } catch (e) {
+    ctx.logger?.warn?.(`[ai-history] 注册 session/event 监听失败（/h 任务模式不可用）：${String(e?.message || e)}`);
+  }
 
   // 1) 独立工具（不依赖 workflow-engine）
   if (ctx.tools && typeof ctx.tools.register === 'function' && typeof ctx.effect === 'function') {
@@ -227,12 +262,14 @@ export function apply(ctx, config) {
         try {
           dispose = scoped.commands.register({
             name: 'h',
-            description: 'ai-history：/h <路径> 读取文件或目录并生成 interpret 文档；不带路径时触发生成当前会话实录与学习草稿',
+            description:
+              'ai-history：/h <路径> 事后解读文件/目录生成 interpret 文档；/h <任务> 在当前工作区完成任务并由执行 AI 当场写自述；不带参数生成当前会话实录',
             input: {
-              hint: '输入文件或目录路径，回车执行；留空回车生成当前会话实录',
+              hint: '<路径> 回车事后解读；<任务> 回车先做任务当场写自述；留空回车生成当前会话实录',
               attachments: false,
             },
-            handler: async (invocation) => executeHistoryCommand(invocation, cfg, scoped.logger),
+            handler: async (invocation) =>
+              executeHistoryCommand(invocation, cfg, scoped.logger, { pendingTaskReports }),
           });
         } catch (e) {
           scoped.logger?.warn?.(`[ai-history] /h 命令注册失败：${String(e?.message || e)}`);
@@ -263,22 +300,252 @@ function invocationCwd(invocation) {
   );
 }
 
+/** 进度事件用的 jobId：优先命令自身 commandId，否则生成一个。 */
+function commandJobId(invocation) {
+  return (
+    (invocation?.commandId !== undefined && invocation?.commandId !== null
+      ? String(invocation.commandId)
+      : null) ?? `h-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+}
+
 /**
- * 执行 /h 人命令：
- *   - 带路径：同步校验并读取目标快照，模型生成放到后台，命令立即返回；完成后写入 interpret 文档（文件同目录 `<file>.interpret.md`，目录内部 `<dir>/<目录名>.interpret.md`）；
- *   - 不带路径：读取当前会话最近已结束轮次的真实步骤，生成 ai-history 实录草稿。
+ * 统一的 /h 进度事件写入器（posthoc 与 task 两条分支共用，避免两边口径漂移）：
+ * 写 log-only 会话事件，由宿主流式同步到客户端 eventSource。
  */
-async function executeHistoryCommand(invocation, cfg, logger) {
-  const rawInput = typeof invocation?.rawInput === 'string' ? invocation.rawInput : '';
-  const inputPath = stripOuterQuotes(rawInput);
+function makeNotifyStatus(session, jobId, outputPath, logger) {
+  return (stage, kind, text) => {
+    try {
+      if (!session || typeof session.append !== 'function') return false;
+      session.append(INTERPRET_STATUS_EVENT, { jobId, stage, kind, text, outputPath });
+      return true;
+    } catch (e) {
+      logger?.warn?.(`[ai-history] /h 进度事件写入 session 失败：${String(e?.message || e)}`);
+      return false;
+    }
+  };
+}
+
+/** 与 workflow-engine execute-agent 同口径：turn/end 或 data.reason.kind==='completed' 视为一轮结束。 */
+function isTurnEndEvent(event) {
+  if (!event || typeof event !== 'object') return false;
+  if (event.type === 'turn/end') return true;
+  return event?.data?.reason?.kind === 'completed';
+}
+
+function sessionCwdOf(session) {
+  return String(session?.header?.cwd || session?.cwd || session?.workspaceRoot || '');
+}
+
+/**
+ * 找到 turn/end 对应的待收尾任务：优先按 sessionId（sid:<id>），
+ * 事件 session 无 id 时退化为按 cwd 匹配。
+ */
+function findTaskReportJob(pendingTaskReports, session) {
+  if (!pendingTaskReports || pendingTaskReports.size === 0) return null;
+  const sid = String(session?.id || session?.sessionId || '');
+  if (sid) {
+    const key = `sid:${sid}`;
+    const job = pendingTaskReports.get(key);
+    if (job) return { key, job };
+  }
+  const cwd = sessionCwdOf(session);
+  if (cwd) {
+    let normCwd = cwd;
+    try {
+      normCwd = path.resolve(cwd);
+    } catch {
+      /* 非法路径时用原串比较 */
+    }
+    for (const [key, job] of pendingTaskReports) {
+      if (job.workspace && job.workspace === normCwd) return { key, job };
+    }
+  }
+  return null;
+}
+
+/**
+ * 懒加载宿主的 createUserMessage：仅在任务模式真正触发时才解析宿主包，
+ * 让 `node test/run.mjs` 这类独立环境加载 index.js 时不依赖 @deepseek-ai/dsh-llm。
+ */
+let _createUserMessage;
+async function loadCreateUserMessage() {
+  if (_createUserMessage) return _createUserMessage;
   try {
-    if (inputPath) {
+    const mod = await import('@deepseek-ai/dsh-llm');
+    _createUserMessage = mod.createUserMessage;
+  } catch {
+    // 兜底：宿主缺 dsh-llm 时用原生 uuid 拼一个最小合法 user 消息
+    const { randomUUID } = await import('node:crypto');
+    _createUserMessage = (input) => ({ ...input, role: 'user', id: randomUUID() });
+  }
+  return _createUserMessage;
+}
+
+/**
+ * 任务模式收尾：执行 AI 本轮结束后，重新读取目标最终代码快照，
+ * 读回执行 AI 当场写下的自述文档 → 做锚点/引文机械核验并追加核验口径说明 → 旁挂 .slices.json。
+ * 文档缺失/过短/核验写盘失败时写 .error.txt 并提示「写入失败」（不覆盖已有有效文档）。
+ */
+async function processTaskReportJob(job) {
+  const { logger, notifyStatus } = job;
+  let prepared = null;
+  try {
+    // 任务完成后重新取快照：核验的是“任务完成后的最终代码”，不是任务开始前的旧代码。
+    prepared = prepareFileInterpretation(job.workspace, job.workspace);
+    let written = '';
+    try {
+      written = fs.readFileSync(prepared.outputPath, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') throw e;
+    }
+    if (!written.trim()) {
+      throw new Error(
+        `ERR_HISTORY_TASK_REPORT_MISSING: 执行 AI 本轮已结束，但未在 ${prepared.outputPath} 找到自述文档（执行者未按指令当场写入）`,
+      );
+    }
+    const result = finalizeFileInterpretation(prepared, written);
+    try {
+      fs.rmSync(`${prepared.outputPath}.error.txt`, { force: true });
+    } catch {
+      /* ignore cleanup error */
+    }
+    logger?.info?.(
+      `[ai-history] /h 任务模式已核验执行 AI 自述：${result.outputPath}（${result.chars} 字符）`,
+    );
+    notifyStatus(
+      'completed',
+      'success',
+      `执行 AI 自述已核验并写入：${result.outputPath}（${result.chars} 字符）`,
+    );
+    return result;
+  } catch (error) {
+    logger?.warn?.(`[ai-history] /h 任务模式核验失败：${String(error?.message || error)}`);
+    try {
+      if (prepared) {
+        writeFileInterpretationError(prepared, error);
+      } else {
+        fs.writeFileSync(
+          `${job.outputPath}.error.txt`,
+          `ai-history /h 任务模式核验失败：${String(error?.message || error)}\n工作区：${job.workspace}\n时间：${new Date().toISOString()}\n`,
+          'utf8',
+        );
+      }
+    } catch {
+      /* ignore error-file failure */
+    }
+    notifyStatus('completed', 'error', `ai-history /h 任务模式核验失败：${String(error?.message || error)}`);
+    return null;
+  }
+}
+
+/**
+ * 启动任务模式（/h <任务>）：
+ * 任务就在当前会话工作区里完成（工作区就是 cwd，不需要用户另给路径）；
+ * 把“先完成任务、再由执行 AI 当场写自述”的指令 steer 给当前会话模型；
+ * 本轮结束（turn/end）时由 apply 里注册的 session/event 监听触发 processTaskReportJob 收尾。
+ */
+async function startTaskReportJob(invocation, parsed, { logger, deps }) {
+  const cwd = invocationCwd(invocation);
+  const { workspace, outputPath } = resolveTaskWorkspace(cwd);
+  const session = invocation?.agent?.session;
+  const agent = invocation?.agent;
+  if (!agent || typeof agent.steer !== 'function') {
+    throw new Error('ERR_HISTORY_STEER_UNAVAILABLE: 当前宿主会话不支持 steer，无法把任务交给执行 AI');
+  }
+  const pendingTaskReports = deps?.pendingTaskReports;
+  if (!(pendingTaskReports instanceof Map)) {
+    throw new Error('ERR_HISTORY_TASK_MODE_UNAVAILABLE: 任务模式未初始化（缺少 pendingTaskReports）');
+  }
+  const jobId = commandJobId(invocation);
+  const notifyStatus = makeNotifyStatus(session, jobId, outputPath, logger);
+  const instruction = buildTaskSelfReportInstruction({
+    workspace,
+    outputPath,
+    task: parsed.task,
+  });
+  const createUserMessage = await loadCreateUserMessage();
+  const sid = String(session?.id || session?.sessionId || '');
+  const key = sid ? `sid:${sid}` : `cwd:${workspace}`;
+  // 同一会话已有未收尾任务：顶掉旧任务，避免 turn/end 时错配到旧输出路径。
+  const prev = pendingTaskReports.get(key);
+  if (prev) {
+    if (prev.timer) clearTimeout(prev.timer);
+    pendingTaskReports.delete(key);
+  }
+  const job = {
+    workspace,
+    outputPath,
+    notifyStatus,
+    logger,
+    timer: null,
+  };
+  job.timer = setTimeout(() => {
+    if (pendingTaskReports.get(key) === job) pendingTaskReports.delete(key);
+    const minutes = Math.round(TASK_REPORT_TIMEOUT_MS / 60000);
+    logger?.warn?.(`[ai-history] /h 任务模式等待本轮结束超时（${minutes} 分钟）：${outputPath}`);
+    notifyStatus(
+      'completed',
+      'error',
+      `ai-history /h 任务模式超时：${minutes} 分钟内未等到本轮结束，未核验自述文档 ${outputPath}`,
+    );
+  }, TASK_REPORT_TIMEOUT_MS);
+  if (job.timer.unref) job.timer.unref();
+  pendingTaskReports.set(key, job);
+  try {
+    agent.steer(
+      createUserMessage({
+        content: [{ type: 'text', text: instruction }],
+        // 宿主 v4 会话格式只认 producer-owned source：user 或 plugin+form/summary。
+        // 这里要把指令喂给模型执行，故用 kind:'user'（同 dsh-ai-review /review 的 steer 用法）。
+        source: { kind: 'user' },
+      }),
+    );
+  } catch (e) {
+    if (job.timer) clearTimeout(job.timer);
+    if (pendingTaskReports.get(key) === job) pendingTaskReports.delete(key);
+    throw e;
+  }
+  const startedText =
+    `已把任务交给当前会话的执行 AI：${parsed.task.length > 120 ? `${parsed.task.slice(0, 120)}…` : parsed.task}\n` +
+    `工作区：${workspace}\n` +
+    `执行 AI 会先完成任务，完成后当场把自述文档写到：${outputPath}\n` +
+    `它本轮结束时插件会自动核验文档里的行号/符号并提示「写入完成」或「写入失败」；` +
+    `若未写该文档，会写入 ${outputPath}.error.txt 并提示「写入失败」。`;
+  notifyStatus('started', 'success', startedText);
+  return {
+    kind: 'success',
+    text: startedText,
+    sourceEventSeq: undefined,
+  };
+}
+
+/**
+ * 执行 /h 人命令（三种模式，见 parseInterpretInput）：
+ *   - `/h <任务>`（task）：把任务与“当场写自述”指令 steer 给当前会话执行 AI，
+ *     任务就在当前会话工作区里完成；本轮结束时自动核验其写下的自述文档（执行者自述，可审计）；
+ *   - `/h <路径>`（posthoc）：同步校验并读取目标快照，模型生成放到后台，命令立即返回；
+ *     完成后写入 interpret 文档（文件同目录 `<file>.interpret.md`，目录内部 `<dir>/<目录名>.interpret.md`）；
+ *   - `/h`（history）：读取当前会话最近已结束轮次的真实步骤，生成 ai-history 实录草稿。
+ */
+async function executeHistoryCommand(invocation, cfg, logger, deps = {}) {
+  const rawInput = typeof invocation?.rawInput === 'string' ? invocation.rawInput : '';
+  try {
+    const parsed = parseInterpretInput(rawInput, invocationCwd(invocation));
+    if (parsed.mode === 'task') {
+      return await startTaskReportJob(invocation, parsed, { logger, deps });
+    }
+    if (parsed.mode === 'posthoc') {
+      const inputPath = parsed.path;
       const chat = resolveChat(cfg);
       if (typeof chat !== 'function') {
         throw new Error('ERR_HISTORY_NO_CHAT: 缺少 deps.chat（模型调用必须依赖注入）');
       }
       // 路径校验与读取是同步的，先在这里完成：输入错误立刻返回，不让命令标签卡在后台。
       const prepared = prepareFileInterpretation(inputPath, invocationCwd(invocation));
+      const session = invocation?.agent?.session;
+      const jobId = commandJobId(invocation);
+      const notifyStatus = makeNotifyStatus(session, jobId, prepared.outputPath, logger);
       const job = (async () => {
         try {
           const rawResult = await chat(prepared.prompt, { kind: 'file-interpretation' });
@@ -289,27 +556,34 @@ async function executeHistoryCommand(invocation, cfg, logger) {
             /* ignore cleanup error */
           }
           logger?.info?.(`[ai-history] /h 已生成 interpret 文档：${result.outputPath}（${result.chars} 字符）`);
+          notifyStatus('completed', 'success', `interpret 文档已写入：${result.outputPath}（${result.chars} 字符）`);
           return result;
         } catch (error) {
+          // 旁挂产物写失败（ERR_HISTORY_SLICES_WRITE_FAILED）：主文档已写入，
+          // 只记录并留下错误说明，不把已生成的主文档当成「生成失败」覆盖掉。
+          logger?.warn?.(`[ai-history] /h 后台生成失败：${String(error?.message || error)}`);
           try {
             writeFileInterpretationError(prepared, error);
           } catch {
             /* ignore error-file failure */
           }
-          logger?.warn?.(`[ai-history] /h 后台生成失败：${String(error?.message || error)}`);
+          notifyStatus('completed', 'error', `ai-history /h 生成失败：${String(error?.message || error)}`);
           return null;
         }
       })();
       pendingFileInterpretations.add(job);
       void job.finally(() => pendingFileInterpretations.delete(job));
+      const startedText =
+        `已开始后台生成 interpret 文档：${prepared.outputPath}\n` +
+        `目标：${prepared.snapshot.target}（${prepared.snapshot.kind === 'directory' ? '目录' : '文件'}）\n` +
+        `读取文本文件：${prepared.snapshot.files.length} 个\n` +
+        `模型生成通常需要 1–2 分钟；完成后会自动写入该文件并提示「写入完成」，期间可继续操作。\n` +
+        `同时会旁挂 ${path.basename(prepared.outputPath)}.slices.json（锚点与引文核验结果）。\n` +
+        `若生成失败，会写入 ${prepared.outputPath}.error.txt 并提示「写入失败」（不会覆盖已有的 interpret 文档）。`;
+      notifyStatus('started', 'success', startedText);
       return {
         kind: 'success',
-        text:
-          `已开始后台生成 interpret 文档：${prepared.outputPath}\n` +
-          `目标：${prepared.snapshot.target}（${prepared.snapshot.kind === 'directory' ? '目录' : '文件'}）\n` +
-          `读取文本文件：${prepared.snapshot.files.length} 个\n` +
-          `模型生成通常需要 1–2 分钟；完成后会自动写入该文件，期间可继续操作。\n` +
-          `若生成失败，会写入 ${prepared.outputPath}.error.txt（不会覆盖已有的 interpret 文档）。`,
+        text: startedText,
         sourceEventSeq: undefined,
       };
     }

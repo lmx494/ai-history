@@ -1,0 +1,10 @@
+{
+  "name": "ai-history",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WorkBuddy 适配层打包产物：给 lib/*.js 提供 ESM 语义（核心逻辑与 DSH 共用同一份）",
+  "engines": {
+    "node": ">=20"
+  }
+}
