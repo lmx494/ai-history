@@ -720,9 +720,9 @@ check('@§6 待收尾任务按 sid 优先、cwd 退化匹配；同会话重复�
 check('@§6 收尾基于任务完成后的最终代码：重取快照 → 读回执行 AI 写的文档 → finalize（锚点/引文核验 + 口径说明 + slices）；缺失写 ERR_HISTORY_TASK_REPORT_MISSING', () => {
   const body = functionSource('index.js', 'processTaskReportJob');
   assert(body.includes('prepareFileInterpretation(job.workspace, job.workspace)'), '未重新取任务完成后的工作区快照');
-  assert(body.includes('readFileSync(prepared.outputPath'), '未读回执行 AI 当场写下的文档');
+  assert(body.includes('readFileSync(sourcePath'), '未读回执行 AI 当场写下的文档草稿');
   assert(body.includes('ERR_HISTORY_TASK_REPORT_MISSING'), '缺少未写文档的错误码');
-  assert(body.includes('finalizeFileInterpretation(prepared, written)'), '未走统一 finalize（锚点/引文核验 + 口径说明 + slices）');
+  assert(body.includes('finalizeFileInterpretation(') && body.includes('written,'), '未走统一 finalize（锚点/引文核验 + 口径说明 + slices）');
   assert(body.includes('writeFileInterpretationError(prepared, error)'), '失败时未写 .error.txt');
   return '重取最终快照 → 读回文档 → finalizeFileInterpretation → 失败写 .error.txt';
 });
@@ -744,6 +744,43 @@ check('@§6 任务模式进度复用 ai-history/interpret-status：started 由�
 });
 
 // ---------------------------------------------------------------- 7. 第二条主线：/h 不带路径
+
+group('6c. 迭代自述改动量阈值（delta：大改新基线 / 小改单开补丁）');
+check('@§6 lib/interpret-delta.js 判据：核心代码增改>100 / 锚点失效>20% / 语义骨架(仅升级) / 补丁≥3 压实，任一即 full', () => {
+  const d = functionSource('lib/interpret-delta.js', 'classifyInterpretDelta');
+  const t = srcText('lib/interpret-delta.js');
+  assert(d.includes('maxCoreChangedLines') && t.includes('100'), '缺 100 行阈值');
+  assert(d.includes('maxAnchorStaleRate') && t.includes('0.2'), '缺 20% 锚点失效率阈值');
+  assert(d.includes('maxPatchesBeforeCompact') && t.includes('3'), '缺补丁累计 ≥3 压实');
+  assert(d.includes('semanticMajor'), '缺语义骨架声明');
+  assert(d.includes("mode = 'full'") && d.includes("mode = 'patch'"), '缺 full/patch 二分支');
+  assert(!/forcePatch|downgrade|forceMode|minLines|maxLinesTooBig/u.test(d), '不允许任何降级为 patch 的入口');
+  assert(/else if \(semanticMajor\)\s*\{\s*mode = 'full'/u.test(d), 'semanticMajor 必须只升级为 full');
+  return '任一 full 条件即新完整基线，否则单开补丁；semanticMajor 只升级不降级';
+});
+check('@§6 核心代码口径：排除测试/文档/锁文件/生成文件，按 diff 增改行数含删含增', () => {
+  const f = functionSource('lib/interpret-delta.js', 'isCoreCodeFile');
+  assert(f.includes('TEST_SEG_RE') && f.includes('TEST_FILE_RE'), '未排除测试文件');
+  assert(f.includes('DOC_EXTS'), '未排除文档');
+  assert(f.includes('LOCK_NAMES'), '未排除锁文件');
+  assert(f.includes('GENERATED_NAME_RE'), '未排除生成物');
+  const c = functionSource('lib/interpret-delta.js', 'countChangedCoreLines');
+  assert(c.includes('addedDeletedLines'), '未按行级 diff 统计');
+  return '只计入核心代码，行级 diff 含删含增';
+});
+check('@§6 DSH 与 WorkBuddy 共用 decideInterpretOutput；草稿→基线/补丁，不追加原文件', () => {
+  const dec = functionSource('lib/interpret-delta.js', 'decideInterpretOutput');
+  assert(dec.includes('beforeFingerprint') && dec.includes('computeAnchorStaleness'), '未融合任务前指纹与锚点失效率');
+  const proc = functionSource('index.js', 'processTaskReportJob');
+  assert(proc.includes('decideInterpretOutput('), 'DSH 收尾未调用判据');
+  assert(proc.includes('deltaSlicesMeta('), 'DSH 收尾未写 delta 元数据');
+  assert(proc.includes('cleanupDraftAndPatches('), 'DSH 收尾未清理草稿/压实补丁');
+  const start = functionSource('index.js', 'startTaskReportJob');
+  assert(start.includes('snapshotCoreFingerprint('), 'DSH 未在任务前抓取核心代码指纹');
+  const bridge = fs.readFileSync('skills/ai-history/scripts/bridge.mjs', 'utf8');
+  assert(bridge.includes('decideInterpretOutput(') && bridge.includes('delta-before'), 'WorkBuddy 桥未接入同一判据');
+  return '双宿主共用 lib/interpret-delta.js：任务前指纹 → 阈值判定 → 基线/补丁';
+});
 
 group('7. 第二条主线（/h 不带路径）');
 
@@ -802,6 +839,8 @@ check('@§3 文档引用的核心符号锚点在当前源码里真实存在（�
     ['lib/code-importance.js', 'scoreFiles'],
     ['lib/code-importance.js', 'allocateCharBudget'],
     ['lib/citation-verify.js', 'verifyDocumentCitations'],
+    ['lib/interpret-delta.js', 'classifyInterpretDelta'],
+    ['lib/interpret-delta.js', 'decideInterpretOutput'],
   ];
   for (const [rel, name] of expected) functionSource(rel, name);
   return `${expected.length} 个核心符号锚点全部按符号名定位成功（免疫行号漂移）`;

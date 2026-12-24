@@ -1,217 +1,361 @@
 {
-  "target": "c:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history",
+  "target": "C:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history",
   "kind": "directory",
-  "generatedAt": "2026-12-24T08:38:50.363Z",
-  "outputPath": "c:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history\\ai-history.interpret.md",
+  "generatedAt": "2026-12-24T12:58:31.702Z",
+  "outputPath": "C:\\Users\\lmxzsa\\lmx-ecosystem\\ai-history\\ai-history.interpret.md",
   "files": [
     {
       "file": "index.js",
-      "size": 15562,
-      "chars": 13258,
+      "size": 25830,
+      "chars": 21584,
       "truncated": false,
-      "totalLines": 388,
-      "visibleLines": 388,
+      "totalLines": 628,
+      "visibleLines": 628,
       "kind": "code",
       "score": 180,
       "inDegree": 1,
       "symbols": [
         {
           "symbol": "require",
-          "line": 33
-        },
-        {
-          "symbol": "PKG",
-          "line": 34
-        },
-        {
-          "symbol": "name",
-          "line": 35
-        },
-        {
-          "symbol": "version",
           "line": 36
         },
         {
-          "symbol": "inject",
+          "symbol": "PKG",
           "line": 37
         },
         {
-          "symbol": "SLOT_ID",
+          "symbol": "name",
+          "line": 38
+        },
+        {
+          "symbol": "version",
           "line": 39
         },
         {
-          "symbol": "SLOT_KIND",
+          "symbol": "inject",
           "line": 40
         },
         {
-          "symbol": "CAPABILITIES",
-          "line": 41
+          "symbol": "SLOT_ID",
+          "line": 42
         },
         {
-          "symbol": "GATEWAY_KEYS",
+          "symbol": "SLOT_KIND",
           "line": 43
         },
         {
+          "symbol": "CAPABILITIES",
+          "line": 44
+        },
+        {
+          "symbol": "GATEWAY_KEYS",
+          "line": 46
+        },
+        {
           "symbol": "INTERPRET_STATUS_EVENT",
-          "line": 47
+          "line": 50
         },
         {
           "symbol": "pendingFileInterpretations",
-          "line": 49
-        },
-        {
-          "symbol": "mergeConfig",
-          "line": 51
-        },
-        {
-          "symbol": "c",
           "line": 52
         },
         {
+          "symbol": "TASK_REPORT_TIMEOUT_MS",
+          "line": 54
+        },
+        {
+          "symbol": "mergeConfig",
+          "line": 56
+        },
+        {
+          "symbol": "c",
+          "line": 57
+        },
+        {
           "symbol": "out",
-          "line": 53
+          "line": 58
         },
         {
           "symbol": "resolveChat",
-          "line": 69
+          "line": 74
         },
         {
           "symbol": "viewOf",
-          "line": 75
+          "line": 80
         },
         {
           "symbol": "lines",
-          "line": 76
+          "line": 81
         },
         {
           "symbol": "candidates",
-          "line": 77
+          "line": 82
         },
         {
           "symbol": "makeHistoryTool",
-          "line": 88
+          "line": 93
         },
         {
           "symbol": "output",
-          "line": 125
+          "line": 130
         },
         {
           "symbol": "makeHistoryAdapter",
-          "line": 138
+          "line": 143
         },
         {
           "symbol": "HISTORY_TOOL",
-          "line": 150
+          "line": 155
         },
         {
           "symbol": "HISTORY_ADAPTER",
-          "line": 151
+          "line": 156
         },
         {
           "symbol": "apply",
-          "line": 157
+          "line": 162
         },
         {
           "symbol": "cfg",
-          "line": 158
+          "line": 163
         },
         {
           "symbol": "historyTool",
-          "line": 160
+          "line": 165
         },
         {
           "symbol": "historyAdapter",
-          "line": 161
-        },
-        {
-          "symbol": "dispose",
           "line": 166
         },
         {
-          "symbol": "invocationCwd",
-          "line": 260
+          "symbol": "pendingTaskReports",
+          "line": 168
         },
         {
-          "symbol": "session",
-          "line": 261
-        },
-        {
-          "symbol": "executeHistoryCommand",
-          "line": 276
-        },
-        {
-          "symbol": "rawInput",
-          "line": 277
-        },
-        {
-          "symbol": "inputPath",
-          "line": 278
-        },
-        {
-          "symbol": "chat",
-          "line": 281
-        },
-        {
-          "symbol": "prepared",
-          "line": 286
-        },
-        {
-          "symbol": "session",
-          "line": 287
-        },
-        {
-          "symbol": "jobId",
-          "line": 288
-        },
-        {
-          "symbol": "notifyStatus",
-          "line": 293
+          "symbol": "hit",
+          "line": 176
         },
         {
           "symbol": "job",
-          "line": 309
+          "line": 181
         },
         {
-          "symbol": "rawResult",
-          "line": 311
+          "symbol": "dispose",
+          "line": 196
         },
         {
-          "symbol": "result",
-          "line": 312
-        },
-        {
-          "symbol": "startedText",
-          "line": 336
+          "symbol": "invocationCwd",
+          "line": 292
         },
         {
           "symbol": "session",
-          "line": 350
+          "line": 293
+        },
+        {
+          "symbol": "commandJobId",
+          "line": 304
+        },
+        {
+          "symbol": "makeNotifyStatus",
+          "line": 316
+        },
+        {
+          "symbol": "isTurnEndEvent",
+          "line": 330
+        },
+        {
+          "symbol": "sessionCwdOf",
+          "line": 336
+        },
+        {
+          "symbol": "findTaskReportJob",
+          "line": 344
+        },
+        {
+          "symbol": "sid",
+          "line": 346
+        },
+        {
+          "symbol": "key",
+          "line": 348
+        },
+        {
+          "symbol": "job",
+          "line": 349
+        },
+        {
+          "symbol": "cwd",
+          "line": 352
+        },
+        {
+          "symbol": "normCwd",
+          "line": 354
+        },
+        {
+          "symbol": "loadCreateUserMessage",
+          "line": 372
+        },
+        {
+          "symbol": "mod",
+          "line": 375
+        },
+        {
+          "symbol": "processTaskReportJob",
+          "line": 390
+        },
+        {
+          "symbol": "prepared",
+          "line": 392
+        },
+        {
+          "symbol": "written",
+          "line": 396
+        },
+        {
+          "symbol": "result",
+          "line": 407
+        },
+        {
+          "symbol": "startTaskReportJob",
+          "line": 448
+        },
+        {
+          "symbol": "cwd",
+          "line": 449
+        },
+        {
+          "symbol": "session",
+          "line": 451
+        },
+        {
+          "symbol": "agent",
+          "line": 452
+        },
+        {
+          "symbol": "pendingTaskReports",
+          "line": 456
+        },
+        {
+          "symbol": "jobId",
+          "line": 460
+        },
+        {
+          "symbol": "notifyStatus",
+          "line": 461
+        },
+        {
+          "symbol": "instruction",
+          "line": 462
+        },
+        {
+          "symbol": "createUserMessage",
+          "line": 467
+        },
+        {
+          "symbol": "sid",
+          "line": 468
+        },
+        {
+          "symbol": "key",
+          "line": 469
+        },
+        {
+          "symbol": "prev",
+          "line": 471
+        },
+        {
+          "symbol": "job",
+          "line": 476
+        },
+        {
+          "symbol": "minutes",
+          "line": 485
+        },
+        {
+          "symbol": "startedText",
+          "line": 509
+        },
+        {
+          "symbol": "executeHistoryCommand",
+          "line": 531
+        },
+        {
+          "symbol": "rawInput",
+          "line": 532
+        },
+        {
+          "symbol": "parsed",
+          "line": 534
+        },
+        {
+          "symbol": "inputPath",
+          "line": 539
+        },
+        {
+          "symbol": "chat",
+          "line": 540
+        },
+        {
+          "symbol": "prepared",
+          "line": 545
+        },
+        {
+          "symbol": "session",
+          "line": 546
+        },
+        {
+          "symbol": "jobId",
+          "line": 547
+        },
+        {
+          "symbol": "notifyStatus",
+          "line": 548
+        },
+        {
+          "symbol": "job",
+          "line": 549
+        },
+        {
+          "symbol": "rawResult",
+          "line": 551
+        },
+        {
+          "symbol": "result",
+          "line": 552
+        },
+        {
+          "symbol": "startedText",
+          "line": 576
+        },
+        {
+          "symbol": "session",
+          "line": 590
         },
         {
           "symbol": "events",
-          "line": 351
+          "line": 591
         },
         {
           "symbol": "bundle",
-          "line": 353
+          "line": 593
         },
         {
           "symbol": "output",
-          "line": 357
+          "line": 597
         },
         {
           "symbol": "waitForPendingFileInterpretations",
-          "line": 375
+          "line": 615
         }
       ]
     },
     {
       "file": "client.js",
-      "size": 8389,
-      "chars": 7687,
+      "size": 8490,
+      "chars": 7762,
       "truncated": false,
-      "totalLines": 216,
-      "visibleLines": 216,
+      "totalLines": 220,
+      "visibleLines": 220,
       "kind": "code",
       "score": 170,
       "inDegree": 0,
@@ -306,75 +450,75 @@
         },
         {
           "symbol": "maxSeqOf",
-          "line": 103
-        },
-        {
-          "symbol": "max",
-          "line": 104
-        },
-        {
-          "symbol": "ev",
           "line": 107
         },
         {
-          "symbol": "handleWindow",
-          "line": 113
-        },
-        {
-          "symbol": "change",
-          "line": 115
-        },
-        {
-          "symbol": "list",
-          "line": 116
-        },
-        {
-          "symbol": "prevSeq",
-          "line": 120
-        },
-        {
-          "symbol": "maxSeq",
-          "line": 121
-        },
-        {
-          "symbol": "pending",
-          "line": 122
+          "symbol": "max",
+          "line": 108
         },
         {
           "symbol": "ev",
+          "line": 111
+        },
+        {
+          "symbol": "handleWindow",
+          "line": 117
+        },
+        {
+          "symbol": "change",
+          "line": 119
+        },
+        {
+          "symbol": "list",
+          "line": 120
+        },
+        {
+          "symbol": "prevSeq",
           "line": 124
         },
         {
+          "symbol": "maxSeq",
+          "line": 125
+        },
+        {
+          "symbol": "pending",
+          "line": 126
+        },
+        {
+          "symbol": "ev",
+          "line": 128
+        },
+        {
           "symbol": "resolveEventSource",
-          "line": 135
+          "line": 139
         },
         {
           "symbol": "binding",
-          "line": 136
+          "line": 140
         },
         {
           "symbol": "actx",
-          "line": 146
+          "line": 150
         },
         {
           "symbol": "ensureSessionSubscription",
-          "line": 155
-        },
-        {
-          "symbol": "sessions",
-          "line": 157
-        },
-        {
-          "symbol": "source",
           "line": 159
         },
         {
+          "symbol": "sessions",
+          "line": 161
+        },
+        {
+          "symbol": "source",
+          "line": 163
+        },
+        {
           "symbol": "unsub",
-          "line": 164
+          "line": 168
         },
         {
           "symbol": "apply",
-          "line": 177
+          "line": 181
         }
       ]
     },
@@ -1603,12 +1747,89 @@
       ]
     },
     {
-      "file": "lib/file-interpret.js",
-      "size": 40217,
-      "chars": 29273,
+      "file": "demo/checkout/src/pricing.js",
+      "size": 2645,
+      "chars": 2281,
       "truncated": false,
-      "totalLines": 799,
-      "visibleLines": 799,
+      "totalLines": 72,
+      "visibleLines": 72,
+      "kind": "code",
+      "score": 78,
+      "inDegree": 2,
+      "symbols": [
+        {
+          "symbol": "COUPON_CAP_CENTS",
+          "line": 8
+        },
+        {
+          "symbol": "toCents",
+          "line": 10
+        },
+        {
+          "symbol": "assertQty",
+          "line": 14
+        },
+        {
+          "symbol": "e",
+          "line": 16
+        },
+        {
+          "symbol": "couponCutCents",
+          "line": 22
+        },
+        {
+          "symbol": "cut",
+          "line": 24
+        },
+        {
+          "symbol": "cap",
+          "line": 37
+        },
+        {
+          "symbol": "calculateTotal",
+          "line": 49
+        },
+        {
+          "symbol": "items",
+          "line": 50
+        },
+        {
+          "symbol": "subtotalCents",
+          "line": 51
+        },
+        {
+          "symbol": "member",
+          "line": 57
+        },
+        {
+          "symbol": "memberRate",
+          "line": 58
+        },
+        {
+          "symbol": "memberCutCents",
+          "line": 60
+        },
+        {
+          "symbol": "afterMemberCents",
+          "line": 61
+        },
+        {
+          "symbol": "couponCut",
+          "line": 62
+        },
+        {
+          "symbol": "totalCents",
+          "line": 64
+        }
+      ]
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "size": 48495,
+      "chars": 34011,
+      "truncated": true,
+      "totalLines": 913,
+      "visibleLines": 907,
       "kind": "code",
       "score": 76,
       "inDegree": 1,
@@ -2006,74 +2227,118 @@
           "line": 641
         },
         {
-          "symbol": "finalizeFileInterpretation",
-          "line": 661
+          "symbol": "looksLikePath",
+          "line": 653
         },
         {
-          "symbol": "rawText",
-          "line": 662
+          "symbol": "parseInterpretInput",
+          "line": 675
         },
         {
-          "symbol": "doc",
-          "line": 666
-        },
-        {
-          "symbol": "verified",
-          "line": 673
-        },
-        {
-          "symbol": "calibrationNote",
+          "symbol": "raw",
           "line": 676
         },
         {
-          "symbol": "slicesPath",
-          "line": 682
+          "symbol": "unquoted",
+          "line": 681
         },
         {
-          "symbol": "slices",
+          "symbol": "candidates",
           "line": 683
         },
         {
+          "symbol": "wrapped",
+          "line": 698
+        },
+        {
+          "symbol": "resolveTaskWorkspace",
+          "line": 717
+        },
+        {
+          "symbol": "base",
+          "line": 718
+        },
+        {
+          "symbol": "resolved",
+          "line": 719
+        },
+        {
+          "symbol": "buildTaskSelfReportInstruction",
+          "line": 736
+        },
+        {
+          "symbol": "lines",
+          "line": 737
+        },
+        {
+          "symbol": "finalizeFileInterpretation",
+          "line": 775
+        },
+        {
+          "symbol": "rawText",
+          "line": 776
+        },
+        {
+          "symbol": "doc",
+          "line": 780
+        },
+        {
+          "symbol": "verified",
+          "line": 787
+        },
+        {
+          "symbol": "calibrationNote",
+          "line": 790
+        },
+        {
+          "symbol": "slicesPath",
+          "line": 796
+        },
+        {
+          "symbol": "slices",
+          "line": 797
+        },
+        {
           "symbol": "reason",
-          "line": 740
+          "line": 854
         },
         {
           "symbol": "err",
-          "line": 750
+          "line": 864
         },
         {
           "symbol": "writeFileInterpretationError",
-          "line": 772
+          "line": 886
         },
         {
           "symbol": "errorPath",
-          "line": 773
+          "line": 887
         },
         {
           "symbol": "message",
-          "line": 774
+          "line": 888
         },
         {
           "symbol": "generateFileInterpretation",
-          "line": 788
+          "line": 902
         },
         {
           "symbol": "prepared",
-          "line": 792
+          "line": 906
         },
         {
           "symbol": "rawResult",
-          "line": 793
+          "line": 907
         }
       ]
     },
     {
       "file": "lib/code-importance.js",
       "size": 9483,
-      "chars": 7871,
-      "truncated": false,
+      "chars": 1200,
+      "truncated": true,
       "totalLines": 224,
-      "visibleLines": 224,
+      "visibleLines": 37,
       "kind": "code",
       "score": 76,
       "inDegree": 1,
@@ -2097,176 +2362,16 @@
         {
           "symbol": "isCodeFile",
           "line": 36
-        },
-        {
-          "symbol": "isDocFile",
-          "line": 40
-        },
-        {
-          "symbol": "isConfigFile",
-          "line": 44
-        },
-        {
-          "symbol": "isEntryName",
-          "line": 49
-        },
-        {
-          "symbol": "countIncomingReferences",
-          "line": 60
-        },
-        {
-          "symbol": "incoming",
-          "line": 61
-        },
-        {
-          "symbol": "specs",
-          "line": 62
-        },
-        {
-          "symbol": "importLines",
-          "line": 75
-        },
-        {
-          "symbol": "escaped",
-          "line": 82
-        },
-        {
-          "symbol": "quoted",
-          "line": 83
-        },
-        {
-          "symbol": "extractSymbols",
-          "line": 98
-        },
-        {
-          "symbol": "lines",
-          "line": 99
-        },
-        {
-          "symbol": "out",
-          "line": 100
-        },
-        {
-          "symbol": "patterns",
-          "line": 101
-        },
-        {
-          "symbol": "line",
-          "line": 117
-        },
-        {
-          "symbol": "m",
-          "line": 119
-        },
-        {
-          "symbol": "sym",
-          "line": 123
-        },
-        {
-          "symbol": "scoreFiles",
-          "line": 147
-        },
-        {
-          "symbol": "scores",
-          "line": 148
-        },
-        {
-          "symbol": "name",
-          "line": 150
-        },
-        {
-          "symbol": "rel",
-          "line": 151
-        },
-        {
-          "symbol": "isCode",
-          "line": 152
-        },
-        {
-          "symbol": "isDoc",
-          "line": 153
-        },
-        {
-          "symbol": "isEntry",
-          "line": 154
-        },
-        {
-          "symbol": "isConfig",
-          "line": 155
-        },
-        {
-          "symbol": "depth",
-          "line": 156
-        },
-        {
-          "symbol": "score",
-          "line": 158
-        },
-        {
-          "symbol": "allocateCharBudget",
-          "line": 187
-        },
-        {
-          "symbol": "maxPerFile",
-          "line": 188
-        },
-        {
-          "symbol": "minPerFile",
-          "line": 189
-        },
-        {
-          "symbol": "sorted",
-          "line": 190
-        },
-        {
-          "symbol": "d",
-          "line": 191
-        },
-        {
-          "symbol": "budgets",
-          "line": 195
-        },
-        {
-          "symbol": "left",
-          "line": 196
-        },
-        {
-          "symbol": "fullLen",
-          "line": 200
-        },
-        {
-          "symbol": "floorUnit",
-          "line": 204
-        },
-        {
-          "symbol": "floor",
-          "line": 206
-        },
-        {
-          "symbol": "give",
-          "line": 207
-        },
-        {
-          "symbol": "cur",
-          "line": 215
-        },
-        {
-          "symbol": "target",
-          "line": 216
-        },
-        {
-          "symbol": "give",
-          "line": 218
         }
       ]
     },
     {
       "file": "lib/llm.js",
       "size": 3791,
-      "chars": 3547,
-      "truncated": false,
+      "chars": 1200,
+      "truncated": true,
       "totalLines": 110,
-      "visibleLines": 110,
+      "visibleLines": 41,
       "kind": "code",
       "score": 76,
       "inDegree": 1,
@@ -2294,72 +2399,16 @@
         {
           "symbol": "env",
           "line": 35
-        },
-        {
-          "symbol": "createGatewayChat",
-          "line": 50
-        },
-        {
-          "symbol": "c",
-          "line": 51
-        },
-        {
-          "symbol": "apiKey",
-          "line": 53
-        },
-        {
-          "symbol": "ctrl",
-          "line": 54
-        },
-        {
-          "symbol": "timer",
-          "line": 55
-        },
-        {
-          "symbol": "relay",
-          "line": 59
-        },
-        {
-          "symbol": "outer",
-          "line": 60
-        },
-        {
-          "symbol": "url",
-          "line": 65
-        },
-        {
-          "symbol": "res",
-          "line": 67
-        },
-        {
-          "symbol": "text",
-          "line": 81
-        },
-        {
-          "symbol": "json",
-          "line": 82
-        },
-        {
-          "symbol": "msg",
-          "line": 89
-        },
-        {
-          "symbol": "reason",
-          "line": 90
-        },
-        {
-          "symbol": "content",
-          "line": 93
         }
       ]
     },
     {
       "file": "docs/verify-logic-claims.cjs",
-      "size": 36341,
-      "chars": 18589,
+      "size": 49189,
+      "chars": 1200,
       "truncated": true,
-      "totalLines": 669,
-      "visibleLines": 433,
+      "totalLines": 841,
+      "visibleLines": 49,
       "kind": "code",
       "score": 66,
       "inDegree": 0,
@@ -2407,263 +2456,15 @@
         {
           "symbol": "assert",
           "line": 49
-        },
-        {
-          "symbol": "assertEqual",
-          "line": 53
-        },
-        {
-          "symbol": "srcText",
-          "line": 59
-        },
-        {
-          "symbol": "functionSource",
-          "line": 64
-        },
-        {
-          "symbol": "text",
-          "line": 65
-        },
-        {
-          "symbol": "re",
-          "line": 66
-        },
-        {
-          "symbol": "m",
-          "line": 67
-        },
-        {
-          "symbol": "parenOpen",
-          "line": 70
-        },
-        {
-          "symbol": "parenDepth",
-          "line": 71
-        },
-        {
-          "symbol": "parenClose",
-          "line": 72
-        },
-        {
-          "symbol": "open",
-          "line": 84
-        },
-        {
-          "symbol": "depth",
-          "line": 86
-        },
-        {
-          "symbol": "ch",
-          "line": 88
-        },
-        {
-          "symbol": "fi",
-          "line": 105
-        },
-        {
-          "symbol": "ci",
-          "line": 106
-        },
-        {
-          "symbol": "cv",
-          "line": 107
-        },
-        {
-          "symbol": "body",
-          "line": 114
-        },
-        {
-          "symbol": "body",
-          "line": 123
-        },
-        {
-          "symbol": "idx",
-          "line": 124
-        },
-        {
-          "symbol": "tail",
-          "line": 126
-        },
-        {
-          "symbol": "body",
-          "line": 132
-        },
-        {
-          "symbol": "body",
-          "line": 143
-        },
-        {
-          "symbol": "body",
-          "line": 151
-        },
-        {
-          "symbol": "dir",
-          "line": 158
-        },
-        {
-          "symbol": "f",
-          "line": 160
-        },
-        {
-          "symbol": "d",
-          "line": 163
-        },
-        {
-          "symbol": "dir",
-          "line": 177
-        },
-        {
-          "symbol": "prepared",
-          "line": 185
-        },
-        {
-          "symbol": "cov",
-          "line": 186
-        },
-        {
-          "symbol": "text",
-          "line": 199
-        },
-        {
-          "symbol": "collect",
-          "line": 202
-        },
-        {
-          "symbol": "body",
-          "line": 211
-        },
-        {
-          "symbol": "text",
-          "line": 223
-        },
-        {
-          "symbol": "body",
-          "line": 224
-        },
-        {
-          "symbol": "cands",
-          "line": 239
-        },
-        {
-          "symbol": "s",
-          "line": 247
-        },
-        {
-          "symbol": "body",
-          "line": 257
-        },
-        {
-          "symbol": "body",
-          "line": 264
-        },
-        {
-          "symbol": "body",
-          "line": 271
-        },
-        {
-          "symbol": "sortBody",
-          "line": 279
-        },
-        {
-          "symbol": "covBody",
-          "line": 284
-        },
-        {
-          "symbol": "text",
-          "line": 290
-        },
-        {
-          "symbol": "body",
-          "line": 298
-        },
-        {
-          "symbol": "cands",
-          "line": 303
-        },
-        {
-          "symbol": "budgets",
-          "line": 310
-        },
-        {
-          "symbol": "body",
-          "line": 321
-        },
-        {
-          "symbol": "totalIdx",
-          "line": 325
-        },
-        {
-          "symbol": "lastRetIdx",
-          "line": 326
-        },
-        {
-          "symbol": "single",
-          "line": 333
-        },
-        {
-          "symbol": "dir",
-          "line": 335
-        },
-        {
-          "symbol": "dir",
-          "line": 341
-        },
-        {
-          "symbol": "lines",
-          "line": 343
-        },
-        {
-          "symbol": "file",
-          "line": 344
-        },
-        {
-          "symbol": "prepared",
-          "line": 346
-        },
-        {
-          "symbol": "f",
-          "line": 347
-        },
-        {
-          "symbol": "body",
-          "line": 361
-        },
-        {
-          "symbol": "body",
-          "line": 371
-        },
-        {
-          "symbol": "body",
-          "line": 380
-        },
-        {
-          "symbol": "body",
-          "line": 389
-        },
-        {
-          "symbol": "body",
-          "line": 397
-        },
-        {
-          "symbol": "body",
-          "line": 422
-        },
-        {
-          "symbol": "dir",
-          "line": 430
-        },
-        {
-          "symbol": "file",
-          "line": 432
         }
       ]
     },
     {
       "file": "docs/cross-check-doc.cjs",
-      "size": 8559,
+      "size": 9114,
       "chars": 1200,
       "truncated": true,
-      "totalLines": 210,
+      "totalLines": 216,
       "visibleLines": 39,
       "kind": "code",
       "score": 66,
@@ -2721,10 +2522,10 @@
     },
     {
       "file": "docs/mutation-check.cjs",
-      "size": 4036,
+      "size": 5164,
       "chars": 1200,
       "truncated": true,
-      "totalLines": 108,
+      "totalLines": 132,
       "visibleLines": 42,
       "kind": "code",
       "score": 66,
@@ -2753,71 +2554,218 @@
       ]
     },
     {
+      "file": "workbuddy/pack.mjs",
+      "size": 2897,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 80,
+      "visibleLines": 44,
+      "kind": "code",
+      "score": 66,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "ROOT",
+          "line": 20
+        },
+        {
+          "symbol": "PLUGIN_NAME",
+          "line": 21
+        },
+        {
+          "symbol": "REQUIRED_FILES",
+          "line": 23
+        },
+        {
+          "symbol": "parseOut",
+          "line": 42
+        },
+        {
+          "symbol": "idx",
+          "line": 43
+        }
+      ]
+    },
+    {
       "file": "package.json",
-      "size": 1266,
-      "chars": 1188,
-      "truncated": false,
-      "totalLines": 59,
-      "visibleLines": 59,
+      "size": 1430,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 64,
+      "visibleLines": 57,
       "kind": "config",
       "score": 65,
       "inDegree": 1,
       "symbols": []
     },
     {
-      "file": "test/run.mjs",
-      "size": 85415,
+      "file": "demo/checkout/test.js",
+      "size": 2021,
       "chars": 1200,
       "truncated": true,
-      "totalLines": 2078,
-      "visibleLines": 45,
+      "totalLines": 62,
+      "visibleLines": 40,
+      "kind": "code",
+      "score": 62,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "r1",
+          "line": 5
+        },
+        {
+          "symbol": "r2",
+          "line": 13
+        },
+        {
+          "symbol": "r3",
+          "line": 21
+        },
+        {
+          "symbol": "r5",
+          "line": 34
+        }
+      ]
+    },
+    {
+      "file": "workbuddy/package.json",
+      "size": 253,
+      "chars": 203,
+      "truncated": false,
+      "totalLines": 11,
+      "visibleLines": 11,
+      "kind": "config",
+      "score": 55,
+      "inDegree": 1,
+      "symbols": []
+    },
+    {
+      "file": "skills/ai-history/scripts/bridge.mjs",
+      "size": 10375,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 276,
+      "visibleLines": 26,
+      "kind": "code",
+      "score": 53,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "test/run.mjs",
+      "size": 103957,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 2475,
+      "visibleLines": 44,
       "kind": "code",
       "score": 51,
       "inDegree": 0,
       "symbols": [
         {
           "symbol": "passed",
-          "line": 39
-        },
-        {
-          "symbol": "failed",
-          "line": 40
-        },
-        {
-          "symbol": "queue",
-          "line": 41
-        },
-        {
-          "symbol": "t",
           "line": 42
         },
         {
-          "symbol": "at",
+          "symbol": "failed",
+          "line": 43
+        }
+      ]
+    },
+    {
+      "file": "test/workbuddy-adapter.mjs",
+      "size": 12587,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 292,
+      "visibleLines": 45,
+      "kind": "code",
+      "score": 51,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "ROOT",
+          "line": 13
+        },
+        {
+          "symbol": "BRIDGE",
+          "line": 14
+        },
+        {
+          "symbol": "MANIFEST",
+          "line": 15
+        },
+        {
+          "symbol": "SKILL",
+          "line": 16
+        },
+        {
+          "symbol": "PACKER",
+          "line": 17
+        },
+        {
+          "symbol": "passed",
+          "line": 19
+        },
+        {
+          "symbol": "failures",
+          "line": 20
+        },
+        {
+          "symbol": "t",
+          "line": 22
+        },
+        {
+          "symbol": "runBridge",
+          "line": 33
+        },
+        {
+          "symbol": "out",
+          "line": 34
+        },
+        {
+          "symbol": "makeTmp",
+          "line": 41
+        },
+        {
+          "symbol": "makeDraft",
           "line": 45
         }
       ]
     },
     {
-      "file": "README.md",
-      "size": 18056,
+      "file": "README.en.md",
+      "size": 30718,
       "chars": 1200,
       "truncated": true,
-      "totalLines": 183,
-      "visibleLines": 29,
+      "totalLines": 430,
+      "visibleLines": 25,
       "kind": "doc",
       "score": 35,
       "inDegree": 0,
       "symbols": []
     },
     {
-      "file": "README.en.md",
-      "size": 6526,
+      "file": "README.md",
+      "size": 27425,
       "chars": 1200,
       "truncated": true,
-      "totalLines": 119,
-      "visibleLines": 25,
+      "totalLines": 266,
+      "visibleLines": 28,
       "kind": "doc",
       "score": 35,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "demo/TASK.md",
+      "size": 1884,
+      "chars": 963,
+      "truncated": false,
+      "totalLines": 30,
+      "visibleLines": 30,
+      "kind": "doc",
+      "score": 31,
       "inDegree": 0,
       "symbols": []
     },
@@ -2846,6 +2794,18 @@
       "symbols": []
     },
     {
+      "file": "skills/ai-history/SKILL.md",
+      "size": 6659,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 95,
+      "visibleLines": 41,
+      "kind": "doc",
+      "score": 27,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
       "file": "cordis.patch.yml",
       "size": 547,
       "chars": 435,
@@ -2858,14 +2818,67 @@
       "symbols": []
     },
     {
-      "file": ".gitignore",
-      "size": 14,
-      "chars": 14,
+      "file": ".workbuddy-plugin/plugin.json",
+      "size": 1155,
+      "chars": 983,
       "truncated": false,
-      "totalLines": 2,
-      "visibleLines": 2,
+      "totalLines": 35,
+      "visibleLines": 35,
       "kind": "config",
-      "score": 11,
+      "score": 26,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "demo/checkout/README.md",
+      "size": 624,
+      "chars": 416,
+      "truncated": false,
+      "totalLines": 29,
+      "visibleLines": 29,
+      "kind": "doc",
+      "score": 25,
+      "inDegree": 0,
+      "symbols": [
+        {
+          "symbol": "result",
+          "line": 10
+        }
+      ]
+    },
+    {
+      "file": "skills/ai-history/references/modes.md",
+      "size": 4631,
+      "chars": 1200,
+      "truncated": true,
+      "totalLines": 63,
+      "visibleLines": 27,
+      "kind": "doc",
+      "score": 23,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": "ai.workbuddy/assets/icon.svg",
+      "size": 1153,
+      "chars": 1143,
+      "truncated": false,
+      "totalLines": 22,
+      "visibleLines": 22,
+      "kind": "config",
+      "score": 22,
+      "inDegree": 0,
+      "symbols": []
+    },
+    {
+      "file": ".gitignore",
+      "size": 143,
+      "chars": 81,
+      "truncated": false,
+      "totalLines": 6,
+      "visibleLines": 6,
+      "kind": "config",
+      "score": 22,
       "inDegree": 0,
       "symbols": []
     }
@@ -2873,7 +2886,7 @@
   "candidates": [
     {
       "file": "index.js",
-      "size": 15562,
+      "size": 25830,
       "score": 180,
       "inDegree": 1,
       "kind": "code",
@@ -2882,7 +2895,7 @@
     },
     {
       "file": "client.js",
-      "size": 8389,
+      "size": 8490,
       "score": 170,
       "inDegree": 0,
       "kind": "code",
@@ -2926,8 +2939,17 @@
       "skippedReason": null
     },
     {
+      "file": "demo/checkout/src/pricing.js",
+      "size": 2645,
+      "score": 78,
+      "inDegree": 2,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
       "file": "lib/file-interpret.js",
-      "size": 40217,
+      "size": 48495,
       "score": 76,
       "inDegree": 1,
       "kind": "code",
@@ -2954,7 +2976,7 @@
     },
     {
       "file": "docs/verify-logic-claims.cjs",
-      "size": 36341,
+      "size": 49189,
       "score": 66,
       "inDegree": 0,
       "kind": "code",
@@ -2963,7 +2985,7 @@
     },
     {
       "file": "docs/cross-check-doc.cjs",
-      "size": 8559,
+      "size": 9114,
       "score": 66,
       "inDegree": 0,
       "kind": "code",
@@ -2972,7 +2994,16 @@
     },
     {
       "file": "docs/mutation-check.cjs",
-      "size": 4036,
+      "size": 5164,
+      "score": 66,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "workbuddy/pack.mjs",
+      "size": 2897,
       "score": 66,
       "inDegree": 0,
       "kind": "code",
@@ -2981,7 +3012,7 @@
     },
     {
       "file": "package.json",
-      "size": 1266,
+      "size": 1430,
       "score": 65,
       "inDegree": 1,
       "kind": "config",
@@ -2989,8 +3020,35 @@
       "skippedReason": null
     },
     {
+      "file": "demo/checkout/test.js",
+      "size": 2021,
+      "score": 62,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "workbuddy/package.json",
+      "size": 253,
+      "score": 55,
+      "inDegree": 1,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "skills/ai-history/scripts/bridge.mjs",
+      "size": 10375,
+      "score": 53,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
       "file": "test/run.mjs",
-      "size": 85415,
+      "size": 103957,
       "score": 51,
       "inDegree": 0,
       "kind": "code",
@@ -2998,8 +3056,17 @@
       "skippedReason": null
     },
     {
-      "file": "README.md",
-      "size": 18056,
+      "file": "test/workbuddy-adapter.mjs",
+      "size": 12587,
+      "score": 51,
+      "inDegree": 0,
+      "kind": "code",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "README.en.md",
+      "size": 30718,
       "score": 35,
       "inDegree": 0,
       "kind": "doc",
@@ -3007,9 +3074,18 @@
       "skippedReason": null
     },
     {
-      "file": "README.en.md",
-      "size": 6526,
+      "file": "README.md",
+      "size": 27425,
       "score": 35,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "demo/TASK.md",
+      "size": 1884,
+      "score": 31,
       "inDegree": 0,
       "kind": "doc",
       "selected": true,
@@ -3034,6 +3110,15 @@
       "skippedReason": null
     },
     {
+      "file": "skills/ai-history/SKILL.md",
+      "size": 6659,
+      "score": 27,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
       "file": "cordis.patch.yml",
       "size": 547,
       "score": 27,
@@ -3043,9 +3128,45 @@
       "skippedReason": null
     },
     {
+      "file": ".workbuddy-plugin/plugin.json",
+      "size": 1155,
+      "score": 26,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "demo/checkout/README.md",
+      "size": 624,
+      "score": 25,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "skills/ai-history/references/modes.md",
+      "size": 4631,
+      "score": 23,
+      "inDegree": 0,
+      "kind": "doc",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
+      "file": "ai.workbuddy/assets/icon.svg",
+      "size": 1153,
+      "score": 22,
+      "inDegree": 0,
+      "kind": "config",
+      "selected": true,
+      "skippedReason": null
+    },
+    {
       "file": ".gitignore",
-      "size": 14,
-      "score": 11,
+      "size": 143,
+      "score": 22,
       "inDegree": 0,
       "kind": "config",
       "selected": true,
@@ -3053,53 +3174,109 @@
     }
   ],
   "coverage": {
-    "candidates": 20,
+    "candidates": 32,
     "collectOverflow": 0,
-    "selected": 20,
+    "selected": 32,
     "droppedByLimit": 0,
     "droppedByLimitNames": [],
     "truncatedFiles": [
       {
+        "file": "lib/file-interpret.js",
+        "chars": 34011,
+        "size": 48495,
+        "totalLines": 913,
+        "visibleLines": 907
+      },
+      {
+        "file": "lib/code-importance.js",
+        "chars": 1200,
+        "size": 9483,
+        "totalLines": 224,
+        "visibleLines": 37
+      },
+      {
+        "file": "lib/llm.js",
+        "chars": 1200,
+        "size": 3791,
+        "totalLines": 110,
+        "visibleLines": 41
+      },
+      {
         "file": "docs/verify-logic-claims.cjs",
-        "chars": 18589,
-        "size": 36341,
-        "totalLines": 669,
-        "visibleLines": 433
+        "chars": 1200,
+        "size": 49189,
+        "totalLines": 841,
+        "visibleLines": 49
       },
       {
         "file": "docs/cross-check-doc.cjs",
         "chars": 1200,
-        "size": 8559,
-        "totalLines": 210,
+        "size": 9114,
+        "totalLines": 216,
         "visibleLines": 39
       },
       {
         "file": "docs/mutation-check.cjs",
         "chars": 1200,
-        "size": 4036,
-        "totalLines": 108,
+        "size": 5164,
+        "totalLines": 132,
         "visibleLines": 42
+      },
+      {
+        "file": "workbuddy/pack.mjs",
+        "chars": 1200,
+        "size": 2897,
+        "totalLines": 80,
+        "visibleLines": 44
+      },
+      {
+        "file": "package.json",
+        "chars": 1200,
+        "size": 1430,
+        "totalLines": 64,
+        "visibleLines": 57
+      },
+      {
+        "file": "demo/checkout/test.js",
+        "chars": 1200,
+        "size": 2021,
+        "totalLines": 62,
+        "visibleLines": 40
+      },
+      {
+        "file": "skills/ai-history/scripts/bridge.mjs",
+        "chars": 1200,
+        "size": 10375,
+        "totalLines": 276,
+        "visibleLines": 26
       },
       {
         "file": "test/run.mjs",
         "chars": 1200,
-        "size": 85415,
-        "totalLines": 2078,
-        "visibleLines": 45
+        "size": 103957,
+        "totalLines": 2475,
+        "visibleLines": 44
       },
       {
-        "file": "README.md",
+        "file": "test/workbuddy-adapter.mjs",
         "chars": 1200,
-        "size": 18056,
-        "totalLines": 183,
-        "visibleLines": 29
+        "size": 12587,
+        "totalLines": 292,
+        "visibleLines": 45
       },
       {
         "file": "README.en.md",
         "chars": 1200,
-        "size": 6526,
-        "totalLines": 119,
+        "size": 30718,
+        "totalLines": 430,
         "visibleLines": 25
+      },
+      {
+        "file": "README.md",
+        "chars": 1200,
+        "size": 27425,
+        "totalLines": 266,
+        "visibleLines": 28
       },
       {
         "file": "docs/guide/01-entry-and-pipeline.md",
@@ -3107,6 +3284,20 @@
         "size": 13441,
         "totalLines": 212,
         "visibleLines": 36
+      },
+      {
+        "file": "skills/ai-history/SKILL.md",
+        "chars": 1200,
+        "size": 6659,
+        "totalLines": 95,
+        "visibleLines": 41
+      },
+      {
+        "file": "skills/ai-history/references/modes.md",
+        "chars": 1200,
+        "size": 4631,
+        "totalLines": 63,
+        "visibleLines": 27
       }
     ],
     "scores": {
@@ -3116,57 +3307,57 @@
       "lib/history.js": 86,
       "lib/citation-verify.js": 86,
       "lib/contracts.js": 86,
+      "demo/checkout/src/pricing.js": 78,
       "lib/file-interpret.js": 76,
       "lib/code-importance.js": 76,
       "lib/llm.js": 76,
       "docs/verify-logic-claims.cjs": 66,
       "docs/cross-check-doc.cjs": 66,
       "docs/mutation-check.cjs": 66,
+      "workbuddy/pack.mjs": 66,
       "package.json": 65,
+      "demo/checkout/test.js": 62,
+      "workbuddy/package.json": 55,
+      "skills/ai-history/scripts/bridge.mjs": 53,
       "test/run.mjs": 51,
-      "README.md": 35,
+      "test/workbuddy-adapter.mjs": 51,
       "README.en.md": 35,
+      "README.md": 35,
+      "demo/TASK.md": 31,
       "LICENSE": 30,
       "docs/guide/01-entry-and-pipeline.md": 27,
+      "skills/ai-history/SKILL.md": 27,
       "cordis.patch.yml": 27,
-      ".gitignore": 11
+      ".workbuddy-plugin/plugin.json": 26,
+      "demo/checkout/README.md": 25,
+      "skills/ai-history/references/modes.md": 23,
+      "ai.workbuddy/assets/icon.svg": 22,
+      ".gitignore": 22
     }
   },
   "citations": [
     {
-      "file": "index.js",
-      "line": 1,
-      "endLine": 17,
-      "status": "verified"
-    },
-    {
-      "file": "lib/history.js",
-      "line": 11,
-      "endLine": 16,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
-      "line": 276,
-      "endLine": 286,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 638,
-      "endLine": 650,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
+      "file": "lib/contracts.js",
       "line": 305,
-      "endLine": 387,
+      "endLine": 374,
       "status": "verified"
     },
     {
-      "file": "lib/code-importance.js",
-      "line": 147,
-      "endLine": 172,
+      "file": "index.js",
+      "line": 448,
+      "endLine": 521,
+      "status": "verified"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "line": 675,
+      "endLine": 708,
+      "status": "verified"
+    },
+    {
+      "file": "index.js",
+      "line": 531,
+      "endLine": 548,
       "status": "verified"
     },
     {
@@ -3177,80 +3368,32 @@
     },
     {
       "file": "index.js",
-      "line": 309,
-      "endLine": 343,
+      "line": 549,
+      "endLine": 588,
+      "status": "verified"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "line": 380,
+      "endLine": 424,
       "status": "verified"
     },
     {
       "file": "lib/file-interpret.js",
-      "line": 661,
-      "endLine": 765,
+      "line": 775,
+      "endLine": 879,
       "status": "verified"
     },
     {
       "file": "client.js",
-      "line": 177,
-      "endLine": 204,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
-      "line": 157,
-      "endLine": 258,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
-      "line": 51,
-      "endLine": 63,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
-      "line": 69,
-      "endLine": 73,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
-      "line": 276,
-      "endLine": 372,
-      "status": "verified"
-    },
-    {
-      "file": "lib/session-bundle.js",
-      "line": 50,
-      "endLine": 62,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 638,
-      "endLine": 650,
-      "status": "verified"
-    },
-    {
-      "file": "lib/session-bundle.js",
-      "line": 68,
-      "endLine": 323,
-      "status": "verified"
-    },
-    {
-      "file": "lib/history.js",
-      "line": 423,
-      "endLine": 468,
-      "status": "verified"
-    },
-    {
-      "file": "index.js",
       "line": 75,
-      "endLine": 85,
+      "endLine": 137,
       "status": "verified"
     },
     {
-      "file": "lib/file-interpret.js",
-      "line": 638,
-      "endLine": 650,
+      "file": "index.js",
+      "line": 162,
+      "endLine": 290,
       "status": "verified"
     },
     {
@@ -3261,62 +3404,8 @@
     },
     {
       "file": "lib/file-interpret.js",
-      "line": 90,
-      "endLine": 96,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
       "line": 305,
       "endLine": 508,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 182,
-      "endLine": 224,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 148,
-      "endLine": 180,
-      "status": "verified"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "line": 98,
-      "endLine": 133,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 305,
-      "endLine": 508,
-      "status": "verified"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "line": 60,
-      "endLine": 91,
-      "status": "verified"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "line": 147,
-      "endLine": 172,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 241,
-      "endLine": 303,
-      "status": "verified"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "line": 187,
-      "endLine": 223,
       "status": "verified"
     },
     {
@@ -3326,33 +3415,9 @@
       "status": "verified"
     },
     {
-      "file": "lib/llm.js",
-      "line": 50,
-      "endLine": 109,
-      "status": "verified"
-    },
-    {
       "file": "index.js",
-      "line": 276,
-      "endLine": 372,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 772,
-      "endLine": 781,
-      "status": "verified"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "line": 661,
-      "endLine": 765,
-      "status": "verified"
-    },
-    {
-      "file": "lib/history.js",
-      "line": 397,
-      "endLine": 414,
+      "line": 74,
+      "endLine": 78,
       "status": "verified"
     },
     {
@@ -3362,185 +3427,47 @@
       "status": "verified"
     },
     {
-      "file": "lib/citation-verify.js",
-      "line": 70,
-      "endLine": 85,
+      "file": "index.js",
+      "line": 448,
+      "endLine": 521,
       "status": "verified"
     },
     {
-      "file": "lib/citation-verify.js",
-      "line": 288,
-      "endLine": 319,
+      "file": "lib/session-bundle.js",
+      "line": 68,
+      "endLine": 323,
       "status": "verified"
     },
     {
-      "file": "lib/citation-verify.js",
-      "line": 332,
-      "endLine": 368,
+      "file": "lib/history.js",
+      "line": 370,
+      "endLine": 394,
       "status": "verified"
     },
     {
-      "file": "lib/citation-verify.js",
-      "line": 185,
-      "endLine": 224,
+      "file": "lib/contracts.js",
+      "line": 383,
+      "endLine": 442,
       "status": "verified"
     },
     {
-      "file": "client.js",
-      "line": 177,
-      "endLine": 204,
+      "file": "index.js",
+      "line": 56,
+      "endLine": 78,
       "status": "verified"
     }
   ],
   "anchors": [
     {
-      "file": "client.js",
-      "symbol": "apply",
-      "line": 177,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/citation-verify.js",
-      "symbol": "verifyCitations",
-      "line": 332,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/citation-verify.js",
-      "symbol": "resolveAnchors",
-      "line": 288,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/citation-verify.js",
-      "symbol": "buildSnapshotIndex",
-      "line": 70,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/citation-verify.js",
-      "symbol": "verifyDocumentCitations",
-      "line": 380,
+      "file": "lib/contracts.js",
+      "symbol": "createGuardedMemorySink",
+      "line": 383,
       "status": "resolved"
     },
     {
       "file": "lib/history.js",
-      "symbol": "normalizeChatText",
-      "line": 397,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "finalizeFileInterpretation",
-      "line": 661,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "writeFileInterpretationError",
-      "line": 772,
-      "status": "resolved"
-    },
-    {
-      "file": "index.js",
-      "symbol": "executeHistoryCommand",
-      "line": 276,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/llm.js",
-      "symbol": "createGatewayChat",
-      "line": 50,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "buildFileInterpretPrompt",
-      "line": 520,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "symbol": "allocateCharBudget",
-      "line": 187,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "selectByImportance",
-      "line": 241,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "symbol": "scoreFiles",
-      "line": 147,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "symbol": "countIncomingReferences",
-      "line": 60,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "snapshotDirectory",
-      "line": 305,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/code-importance.js",
-      "symbol": "extractSymbols",
-      "line": 98,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "readTextFile",
-      "line": 148,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "snapshotFile",
-      "line": 182,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "snapshotDirectory",
-      "line": 305,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "interpretOutputPath",
-      "line": 90,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "resolveInputPath",
-      "line": 116,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/file-interpret.js",
-      "symbol": "prepareFileInterpretation",
-      "line": 638,
-      "status": "resolved"
-    },
-    {
-      "file": "index.js",
-      "symbol": "viewOf",
-      "line": 75,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/history.js",
-      "symbol": "generateHistoryArtifact",
-      "line": 423,
+      "symbol": "parseHistoryOutput",
+      "line": 370,
       "status": "resolved"
     },
     {
@@ -3550,48 +3477,48 @@
       "status": "resolved"
     },
     {
-      "file": "lib/file-interpret.js",
-      "symbol": "prepareFileInterpretation",
-      "line": 638,
-      "status": "resolved"
-    },
-    {
-      "file": "lib/session-bundle.js",
-      "symbol": "stripOuterQuotes",
-      "line": 50,
-      "status": "resolved"
-    },
-    {
       "file": "index.js",
-      "symbol": "executeHistoryCommand",
-      "line": 276,
+      "symbol": "startTaskReportJob",
+      "line": 448,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/citation-verify.js",
+      "symbol": "verifyDocumentCitations",
+      "line": 380,
       "status": "resolved"
     },
     {
       "file": "index.js",
       "symbol": "resolveChat",
-      "line": 69,
+      "line": 74,
       "status": "resolved"
     },
     {
-      "file": "index.js",
-      "symbol": "mergeConfig",
-      "line": 51,
+      "file": "lib/file-interpret.js",
+      "symbol": "snapshotDirectory",
+      "line": 305,
+      "status": "resolved"
+    },
+    {
+      "file": "lib/file-interpret.js",
+      "symbol": "resolveInputPath",
+      "line": 116,
       "status": "resolved"
     },
     {
       "file": "index.js",
       "symbol": "apply",
-      "line": 157,
+      "line": 162,
       "status": "resolved"
     }
   ],
   "unresolvedAnchors": [],
   "verification": {
-    "verified": 43,
+    "verified": 20,
     "unverified": 0,
     "unverifiable": 0,
-    "anchorsResolved": 32,
+    "anchorsResolved": 9,
     "anchorsUnresolved": 0
   }
 }

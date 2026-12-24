@@ -38,6 +38,19 @@ import {
   verifyCitations,
   verifyDocumentCitations,
 } from '../lib/citation-verify.js';
+import {
+  DEFAULT_DELTA_THRESHOLDS,
+  SEMANTIC_MAJOR_MARKER,
+  isCoreCodeFile,
+  snapshotCoreFingerprint,
+  countChangedCoreLines,
+  computeAnchorStaleness,
+  classifyInterpretDelta,
+  decideInterpretOutput,
+  patchFilePath,
+  listPatchFiles,
+  deltaSlicesMeta,
+} from '../lib/interpret-delta.js';
 
 let passed = 0;
 let failed = 0;
@@ -2192,9 +2205,10 @@ t('/h <任务>：steer 执行 AI 在当前工作区完成任务，turn/end 后�
     // 还没到 turn/end：不能提前核验/写文件
     assert.equal(fs.existsSync(outputPath), false);
 
-    // 模拟执行 AI：先完成任务（改代码），再当场写自述文档
+    // 模拟执行 AI：先完成任务（改代码），再当场写自述草稿到 draftPath
+    const draftPath = path.join(dir, `${path.basename(dir)}.interpret.draft.md`);
     fs.writeFileSync(file, 'export function foo() {\n  return 2;\n}\n', 'utf8');
-    fs.writeFileSync(outputPath, makeTaskDoc(), 'utf8');
+    fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
 
     // 非 turn/end 事件不触发核验
     def._sessionEvent(session, { type: 'step/end', data: {} });
@@ -2296,7 +2310,7 @@ t('/h <任务>：会话没有 id 时按 cwd 退化匹配待收尾任务', async 
     assert.equal(steered.length, 1);
 
     fs.writeFileSync(file, 'export function foo() {\n  return 2;\n}\n', 'utf8');
-    fs.writeFileSync(outputPath, makeTaskDoc(), 'utf8');
+    fs.writeFileSync(path.join(dir, `${path.basename(dir)}.interpret.draft.md`), makeTaskDoc(), 'utf8');
     // 事件里的 session 同样没有 id，仅靠 cwd 匹配
     def._sessionEvent({ header: { cwd: dir } }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
@@ -2342,7 +2356,7 @@ t('/h <任务>：宿主不支持 steer 时返回明确错误；重复发起任�
     assert.equal(r2.kind, 'success');
     assert.equal(steered.length, 2);
 
-    fs.writeFileSync(outputPath, makeTaskDoc().replace(/a\.js/g, 'c.js'), 'utf8');
+    fs.writeFileSync(path.join(dir, `${path.basename(dir)}.interpret.draft.md`), makeTaskDoc().replace(/a\.js/g, 'c.js'), 'utf8');
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
     const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
@@ -2463,6 +2477,201 @@ t('client.js 通过 eventSource 接收后台完成事件（去重“正在工作
   assert.equal(notices.length, 5);
   assert.match(notices[4].text, /写入完成/);
   assert.match(notices[4].text, /执行 AI 自述已核验并写入/);
+});
+
+// ---------------------------------------------------------------- 改动量阈值判据（delta）
+
+t('delta：默认阈值与核心代码文件口径（排除测试/文档/锁文件/生成文件）', () => {
+  assert.equal(DEFAULT_DELTA_THRESHOLDS.maxCoreChangedLines, 100);
+  assert.equal(DEFAULT_DELTA_THRESHOLDS.maxAnchorStaleRate, 0.2);
+  assert.equal(DEFAULT_DELTA_THRESHOLDS.maxPatchesBeforeCompact, 3);
+  assert.equal(isCoreCodeFile('src/pricing.js'), true);
+  assert.equal(isCoreCodeFile('index.js'), true);
+  assert.equal(isCoreCodeFile('test.js'), false);
+  assert.equal(isCoreCodeFile('src/foo.test.js'), false);
+  assert.equal(isCoreCodeFile('tests/a.js'), false);
+  assert.equal(isCoreCodeFile('README.md'), false);
+  assert.equal(isCoreCodeFile('package-lock.json'), false);
+  assert.equal(isCoreCodeFile('Cargo.lock'), false);
+  assert.equal(isCoreCodeFile('proj.interpret.md'), false);
+  assert.equal(isCoreCodeFile('proj.interpret.patch-01.md'), false);
+  assert.equal(isCoreCodeFile('proj.interpret.draft.md'), false);
+  assert.equal(isCoreCodeFile('src/a.min.js'), false);
+  assert.equal(isCoreCodeFile('node_modules/x/index.js'), false);
+});
+
+t('delta：countChangedCoreLines 按 diff 增改行数（含删含增）统计', () => {
+  const before = { 'a.js': ['line1', 'line2', 'line3'] };
+  const after = { 'a.js': ['line1', 'line2X', 'line4'] };
+  // LCS=1(line1)，删 2 增 2 → 4
+  const r = countChangedCoreLines(before, after);
+  assert.equal(r.total, 4);
+  assert.equal(r.perFile[0].file, 'a.js');
+  // 新增文件全部算增，删除文件全部算删
+  const r2 = countChangedCoreLines({}, { 'a.js': ['x', 'y'], 'b.js': ['z'] });
+  assert.equal(r2.total, 3);
+  assert.equal(countChangedCoreLines({}, {}).total, 0);
+});
+
+t('delta：classifyInterpretDelta 满足任一 full 条件即 full，否则 patch；semanticMajor 只升级不降级', () => {
+  const base = { hasBaseline: true, patchCount: 0, coreChangedLines: 10, anchorStaleRate: 0 };
+  assert.equal(classifyInterpretDelta(base).mode, 'patch');
+  assert.equal(classifyInterpretDelta({ ...base, coreChangedLines: 100 }).mode, 'patch'); // 阈值是「>100」
+  assert.equal(classifyInterpretDelta({ ...base, coreChangedLines: 101 }).mode, 'full');
+  assert.equal(classifyInterpretDelta({ ...base, anchorStaleRate: 0.2 }).mode, 'patch');
+  assert.equal(classifyInterpretDelta({ ...base, anchorStaleRate: 0.21 }).mode, 'full');
+  assert.equal(classifyInterpretDelta({ ...base, semanticMajor: true }).mode, 'full');
+  // 即使机械信号很小，semanticMajor 依然 full（只升级）
+  assert.equal(classifyInterpretDelta({ ...base, coreChangedLines: 1, semanticMajor: true }).mode, 'full');
+  // 补丁累计 ≥ 3 压实
+  const compact = classifyInterpretDelta({ ...base, patchCount: 3 });
+  assert.equal(compact.mode, 'full');
+  assert.equal(compact.compact, true);
+  // 无基线 / 缺任务前指纹 → 保守 full
+  assert.equal(classifyInterpretDelta({ ...base, hasBaseline: false }).mode, 'full');
+  assert.equal(classifyInterpretDelta({ ...base, beforeMissing: true }).mode, 'full');
+  // 没有任何「强制 patch」入口：semanticMajor=false 时完全由机械信号决定
+  assert.equal(classifyInterpretDelta({ ...base, coreChangedLines: 500, semanticMajor: false }).mode, 'full');
+});
+
+t('delta：computeAnchorStaleness 计算旧锚点在新代码里的失效率', () => {
+  const slices = {
+    anchors: [
+      { file: 'a.js', symbol: 'foo', status: 'resolved' },
+      { file: 'a.js', symbol: 'gone', status: 'resolved' },
+    ],
+    citations: [
+      { file: 'a.js', line: 1, endLine: 1, status: 'verified' },
+      { file: 'a.js', line: 99, endLine: 99, status: 'verified' },
+    ],
+  };
+  const current = [{ relative: 'a.js', content: 'export function foo() {\n  return 2;\n}\n' }];
+  const r = computeAnchorStaleness(slices, current);
+  assert.equal(r.total, 4);
+  assert.equal(r.stale, 2); // gone 符号 + 越界行号 99
+  assert.equal(r.rate, 0.5);
+  assert.equal(computeAnchorStaleness(null, current).rate, 0);
+});
+
+t('delta：decideInterpretOutput + 完整 DSH 任务流（小改→补丁，累计压实，大改→新完整基线）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-delta-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const baselinePath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const draftPath = path.join(dir, `${path.basename(dir)}.interpret.draft.md`);
+    let counter = 0;
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+
+    // 辅助：跑一次 /h <任务> 并在 turn/end 前模拟「改代码 + 写草稿」
+    const runTask = async (mutate) => {
+      counter++;
+      const appended = [];
+      const { session, agent } = makeTaskAgent({ sessionId: `sess-d-${counter}`, cwd: dir, appended, steered: [] });
+      const beforeFp = snapshotCoreFingerprint(dir);
+      const res = await def.handler({ rawInput: `改第 ${counter} 次`, commandId: `cmd-d-${counter}`, agent });
+      assert.equal(res.kind, 'success');
+      mutate();
+      fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
+      def._sessionEvent(session, { type: 'turn/end', data: { turn: counter, reason: { kind: 'completed' } } });
+      await waitForPendingFileInterpretations();
+      const done = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+      assert.equal(done.length, 1);
+      assert.equal(done[0].data.kind, 'success');
+      return done[0].data.text;
+    };
+
+    // 首次：无基线 → 完整基线
+    const t1 = await runTask(() => {
+      fs.writeFileSync(file, 'export function foo() {\n  return 1;\n  // r1\n}\n', 'utf8');
+    });
+    assert.match(t1, /完整基线/);
+    assert.equal(fs.existsSync(baselinePath), true);
+    assert.equal(fs.existsSync(draftPath), false);
+    const bSlices = JSON.parse(fs.readFileSync(`${baselinePath}.slices.json`, 'utf8'));
+    assert.equal(bSlices.delta.mode, 'full');
+    assert.ok(bSlices.delta.coreFingerprint && bSlices.delta.coreFingerprint['a.js']);
+
+    // 小改 1~3 次：每次几行 → 单开补丁文件，基线不动
+    const baselineMtimeBefore = fs.statSync(baselinePath).mtimeMs;
+    for (let i = 1; i <= 3; i++) {
+      const text = await runTask(() => {
+        fs.writeFileSync(file, `export function foo() {\n  return 1;\n  // r${i}\n}\n`, 'utf8');
+      });
+      assert.match(text, /补丁文件/);
+    }
+    assert.equal(fs.statSync(baselinePath).mtimeMs, baselineMtimeBefore, '小改不应覆盖基线');
+    assert.equal(listPatchFiles(baselinePath).length, 3);
+    assert.equal(patchFilePath(baselinePath, 1).endsWith('.interpret.patch-01.md'), true);
+    const p1 = JSON.parse(fs.readFileSync(`${patchFilePath(baselinePath, 1)}.slices.json`, 'utf8'));
+    assert.equal(p1.delta.mode, 'patch');
+    assert.equal(p1.delta.coreFingerprint, null, '补丁不携带指纹，基线才是指纹基准');
+
+    // 第 4 次小改：补丁已累计 3 个 → 压实成新完整基线，旧补丁链被清掉
+    const tCompact = await runTask(() => {
+      fs.writeFileSync(file, 'export function foo() {\n  return 1;\n  // r4\n}\n', 'utf8');
+    });
+    assert.match(tCompact, /压实补丁链/);
+    assert.equal(listPatchFiles(baselinePath).length, 0, '压实后旧补丁链应被清除');
+    const cSlices = JSON.parse(fs.readFileSync(`${baselinePath}.slices.json`, 'utf8'));
+    assert.equal(cSlices.delta.compact, true);
+
+    // 大改（>100 行核心代码）：semanticMajor=false 也生成新完整基线
+    const tBig = await runTask(() => {
+      const lines = ['export function foo() {', '  return 1;'];
+      for (let k = 0; k < 120; k++) lines.push(`  // big line ${k}`);
+      lines.push('}', '');
+      fs.writeFileSync(file, lines.join('\n'), 'utf8');
+    });
+    assert.match(tBig, /完整基线/);
+    const bigSlices = JSON.parse(fs.readFileSync(`${baselinePath}.slices.json`, 'utf8'));
+    assert.equal(bigSlices.delta.mode, 'full');
+    assert.ok(bigSlices.delta.coreChangedLines > 100);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('delta：semantic-major 声明升级为完整基线且标记不留在正文', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-delta-sm-'));
+  try {
+    const file = path.join(dir, 'a.js');
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n}\n', 'utf8');
+    const baselinePath = path.join(dir, `${path.basename(dir)}.interpret.md`);
+    const draftPath = path.join(dir, `${path.basename(dir)}.interpret.draft.md`);
+    const def = makeCommandCtx(async () => JSON.stringify({}));
+    // 先建立基线
+    const a1 = makeTaskAgent({ sessionId: 'sm-1', cwd: dir, appended: [], steered: [] });
+    await def.handler({ rawInput: 'init', commandId: 'sm-c1', agent: a1.agent });
+    fs.writeFileSync(file, 'export function foo() {\n  return 1;\n  // tiny\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
+    def._sessionEvent(a1.session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    // 仅改 1 行，但草稿声明语义骨架 → 升级为完整基线
+    const a2 = makeTaskAgent({ sessionId: 'sm-2', cwd: dir, appended: [], steered: [] });
+    await def.handler({ rawInput: '小改但触及语义骨架', commandId: 'sm-c2', agent: a2.agent });
+    fs.writeFileSync(file, 'export function foo() {\n  return 2;\n  // tiny\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, `${SEMANTIC_MAJOR_MARKER}\n${makeTaskDoc()}`, 'utf8');
+    def._sessionEvent(a2.session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
+    await waitForPendingFileInterpretations();
+
+    const slices = JSON.parse(fs.readFileSync(`${baselinePath}.slices.json`, 'utf8'));
+    assert.equal(slices.delta.mode, 'full');
+    assert.equal(slices.delta.semanticMajor, true);
+    assert.ok(slices.delta.coreChangedLines <= 100);
+    assert.equal(fs.readFileSync(baselinePath, 'utf8').includes('ai-history: semantic-major'), false, '标记不应留在正文');
+    assert.equal(listPatchFiles(baselinePath).length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('delta：deltaSlicesMeta 仅在 full 时携带 coreFingerprint', () => {
+  const dFull = { mode: 'full', compact: false, coreChangedLines: 5, anchorStaleRate: 0, anchorStale: 0, anchorTotal: 3, patchCount: 0, semanticMajor: false, reasons: [], thresholds: DEFAULT_DELTA_THRESHOLDS };
+  const dPatch = { ...dFull, mode: 'patch' };
+  assert.ok(deltaSlicesMeta(dFull, { 'a.js': ['x'] }, 'p').delta.coreFingerprint);
+  assert.equal(deltaSlicesMeta(dPatch, { 'a.js': ['x'] }, 'p').delta.coreFingerprint, null);
 });
 
 // 逐个 await 执行

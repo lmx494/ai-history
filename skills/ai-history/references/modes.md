@@ -5,7 +5,7 @@
 ```
 ai-history/                       ← 同一个目录，同时是 DSH 插件与 WorkBuddy 插件
 ├── package.json / index.js / client.js / cordis.patch.yml   ← DSH 适配层（未改动）
-├── lib/*.js                                                 ← 核心层（唯一事实来源，未改动）
+├── lib/*.js                                                 ← 核心层（唯一事实来源，含 interpret-delta.js 判据）
 ├── .workbuddy-plugin/plugin.json                            ← WorkBuddy 清单
 ├── ai.workbuddy/assets/icon.svg                             ← 市场图标
 └── skills/ai-history/
@@ -24,15 +24,30 @@ WorkBuddy 的组件模型只有「技能 / 连接器 / 命令行工具」，没�
 |---|---|---|
 | `parse` | `<rawInput>` `[--cwd <dir>]` | `parseInterpretInput` |
 | `task-context` | `[--cwd <dir>] [--task <text>]` | `resolveTaskWorkspace`、`buildTaskSelfReportInstruction` |
+| `delta-before` | `[--cwd <dir>] [--out <file>]` | `snapshotCoreFingerprint` |
 | `prepare` | `<inputPath>` `[--cwd <dir>] [--out <file>]` | `prepareFileInterpretation` |
 | `finalize` | `<preparedJson>` `[draftPath]` | `finalizeFileInterpretation` |
 | `finalize-posthoc` | `<inputPath>` `<draftPath>` `[--cwd <dir>]` | `prepareFileInterpretation` + `finalizeFileInterpretation` |
-| `finalize-task` | `<draftPath>` `[--cwd <dir>]` | `resolveTaskWorkspace` + `prepareFileInterpretation` + `finalizeFileInterpretation` / `writeFileInterpretationError` |
+| `finalize-task` | `<draftPath>` `[--cwd <dir>] [--before <json>]` | `resolveTaskWorkspace` + `decideInterpretOutput` + `finalizeFileInterpretation` / `writeFileInterpretationError` |
 | `error` | `<preparedJson>` `<message>` | `writeFileInterpretationError` |
 | `history-bundle` | `<eventsJson>` `[--out <file>]` | `buildHistoryBundleFromEvents` + `buildHistoryPrompt` |
 | `version` | 无 | — |
 
 `draftPath` 省略时 `finalize` 从 stdin 读取草稿文本。
+
+## 迭代自述的改动量阈值（delta）
+
+任务模式每次都把当场自述写到 `draftPath`，收尾时由 `lib/interpret-delta.js` 按阈值决定落成哪里：
+
+- **完整新基线**（`<名>.interpret.md`，覆盖旧基线、压实时清掉旧补丁链）——满足任一：
+  1. 核心代码增改 > 100 行（含删含增；排除测试/文档/锁文件/生成文件）；
+  2. 旧基线锚点失效率 > 20%；
+  3. 命中语义骨架（草稿首行 `<!-- ai-history: semantic-major -->`，只升级不降级）；
+  4. 补丁累计 ≥ 3 个（压实）；
+  5. 无既有基线，或缺少任务前指纹（保守落成完整基线）。
+- **单开补丁文件**（`<名>.interpret.patch-NN.md`，不动基线）——以上都不满足时。
+
+`finalize-task`、`processTaskReportJob`（DSH）共用 `decideInterpretOutput`；基线 `.slices.json` 的 `delta.coreFingerprint` 作为下一次度量改动量的「任务前」基准。`delta-before` 供 WorkBuddy 在动手改代码前抓取同一份指纹。
 
 ## 与 DSH 的对位
 

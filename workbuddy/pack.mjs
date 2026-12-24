@@ -31,6 +31,7 @@ const REQUIRED_FILES = [
   'lib/contracts.js',
   'lib/file-interpret.js',
   'lib/history.js',
+  'lib/interpret-delta.js',
   'lib/llm.js',
   'lib/session-bundle.js',
   'README.md',

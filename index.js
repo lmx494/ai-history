@@ -32,6 +32,12 @@ import {
 } from './lib/file-interpret.js';
 import { toLosslessJson } from './lib/contracts.js';
 import { createGatewayChat } from './lib/llm.js';
+import {
+  decideInterpretOutput,
+  deltaSlicesMeta,
+  snapshotCoreFingerprint,
+  listPatchFiles,
+} from './lib/interpret-delta.js';
 
 const require = createRequire(import.meta.url);
 const PKG = require('./package.json');
@@ -384,7 +390,8 @@ async function loadCreateUserMessage() {
 
 /**
  * 任务模式收尾：执行 AI 本轮结束后，重新读取目标最终代码快照，
- * 读回执行 AI 当场写下的自述文档 → 做锚点/引文机械核验并追加核验口径说明 → 旁挂 .slices.json。
+ * 读回执行 AI 当场写下的自述草稿 → 按改动量阈值决定落成完整基线还是单开补丁文件，
+ * 再做锚点/引文机械核验并追加核验口径说明 → 旁挂 .slices.json。
  * 文档缺失/过短/核验写盘失败时写 .error.txt 并提示「写入失败」（不覆盖已有有效文档）。
  */
 async function processTaskReportJob(job) {
@@ -393,32 +400,53 @@ async function processTaskReportJob(job) {
   try {
     // 任务完成后重新取快照：核验的是“任务完成后的最终代码”，不是任务开始前的旧代码。
     prepared = prepareFileInterpretation(job.workspace, job.workspace);
+    const sourcePath = job.draftPath || prepared.outputPath;
     let written = '';
     try {
-      written = fs.readFileSync(prepared.outputPath, 'utf8');
+      written = fs.readFileSync(sourcePath, 'utf8');
     } catch (e) {
       if (e?.code !== 'ENOENT') throw e;
     }
     if (!written.trim()) {
       throw new Error(
-        `ERR_HISTORY_TASK_REPORT_MISSING: 执行 AI 本轮已结束，但未在 ${prepared.outputPath} 找到自述文档（执行者未按指令当场写入）`,
+        `ERR_HISTORY_TASK_REPORT_MISSING: 执行 AI 本轮已结束，但未在 ${sourcePath} 找到自述文档（执行者未按指令当场写入）`,
       );
     }
-    const result = finalizeFileInterpretation(prepared, written);
+    // 改动量阈值判据：满足任一 full 条件 → 新完整基线；否则单开补丁文件。
+    const plan = decideInterpretOutput({
+      workspace: job.workspace,
+      baselinePath: job.outputPath,
+      beforeFingerprint: job.beforeFingerprint,
+      draftText: written,
+    });
+    const { decision, finalPath, afterFingerprint } = plan;
+    const destPrepared = finalPath === prepared.outputPath
+      ? prepared
+      : { ...prepared, outputPath: finalPath };
+    const result = finalizeFileInterpretation(
+      destPrepared,
+      written,
+      deltaSlicesMeta(decision, afterFingerprint, finalPath),
+    );
+    // 草稿已被核验落成最终文档：清理草稿；压实成新基线时清掉被合并的旧补丁链。
+    cleanupDraftAndPatches(job, decision, sourcePath);
     try {
       fs.rmSync(`${prepared.outputPath}.error.txt`, { force: true });
     } catch {
       /* ignore cleanup error */
     }
+    const modeLabel = decision.mode === 'full'
+      ? `完整基线（${decision.compact ? '压实补丁链' : decision.reasons[0]}）`
+      : `补丁文件（补丁 ${decision.patchCount + 1}）`;
     logger?.info?.(
-      `[ai-history] /h 任务模式已核验执行 AI 自述：${result.outputPath}（${result.chars} 字符）`,
+      `[ai-history] /h 任务模式已核验执行 AI 自述[${modeLabel}]：${result.outputPath}（${result.chars} 字符）`,
     );
     notifyStatus(
       'completed',
       'success',
-      `执行 AI 自述已核验并写入：${result.outputPath}（${result.chars} 字符）`,
+      `执行 AI 自述已核验并写入[${modeLabel}]：${result.outputPath}（${result.chars} 字符）`,
     );
-    return result;
+    return { ...result, delta: decision };
   } catch (error) {
     logger?.warn?.(`[ai-history] /h 任务模式核验失败：${String(error?.message || error)}`);
     try {
@@ -439,6 +467,25 @@ async function processTaskReportJob(job) {
   }
 }
 
+/** 清理草稿文件；压实为新基线时移除被合并的旧补丁链及其旁挂产物。 */
+function cleanupDraftAndPatches(job, decision, sourcePath) {
+  const rm = (p) => {
+    try {
+      fs.rmSync(p, { force: true });
+    } catch {
+      /* ignore */
+    }
+  };
+  if (sourcePath && sourcePath !== job.outputPath) rm(sourcePath);
+  if (decision.mode === 'full' && decision.compact) {
+    for (const patch of listPatchFiles(job.outputPath)) {
+      rm(patch.path);
+      rm(`${patch.path}.slices.json`);
+      rm(`${patch.path}.error.txt`);
+    }
+  }
+}
+
 /**
  * 启动任务模式（/h <任务>）：
  * 任务就在当前会话工作区里完成（工作区就是 cwd，不需要用户另给路径）；
@@ -447,7 +494,7 @@ async function processTaskReportJob(job) {
  */
 async function startTaskReportJob(invocation, parsed, { logger, deps }) {
   const cwd = invocationCwd(invocation);
-  const { workspace, outputPath } = resolveTaskWorkspace(cwd);
+  const { workspace, outputPath, draftPath } = resolveTaskWorkspace(cwd);
   const session = invocation?.agent?.session;
   const agent = invocation?.agent;
   if (!agent || typeof agent.steer !== 'function') {
@@ -459,10 +506,14 @@ async function startTaskReportJob(invocation, parsed, { logger, deps }) {
   }
   const jobId = commandJobId(invocation);
   const notifyStatus = makeNotifyStatus(session, jobId, outputPath, logger);
+  // 任务前抓取核心代码指纹，供 turn/end 后按阈值度量改动量（含删含增）
+  const beforeFingerprint = snapshotCoreFingerprint(workspace);
   const instruction = buildTaskSelfReportInstruction({
     workspace,
-    outputPath,
+    outputPath: draftPath,
+    baselinePath: outputPath,
     task: parsed.task,
+    deltaMode: true,
   });
   const createUserMessage = await loadCreateUserMessage();
   const sid = String(session?.id || session?.sessionId || '');
@@ -476,6 +527,8 @@ async function startTaskReportJob(invocation, parsed, { logger, deps }) {
   const job = {
     workspace,
     outputPath,
+    draftPath,
+    beforeFingerprint,
     notifyStatus,
     logger,
     timer: null,
@@ -509,9 +562,9 @@ async function startTaskReportJob(invocation, parsed, { logger, deps }) {
   const startedText =
     `已把任务交给当前会话的执行 AI：${parsed.task.length > 120 ? `${parsed.task.slice(0, 120)}…` : parsed.task}\n` +
     `工作区：${workspace}\n` +
-    `执行 AI 会先完成任务，完成后当场把自述文档写到：${outputPath}\n` +
-    `它本轮结束时插件会自动核验文档里的行号/符号并提示「写入完成」或「写入失败」；` +
-    `若未写该文档，会写入 ${outputPath}.error.txt 并提示「写入失败」。`;
+    `执行 AI 会先完成任务，完成后当场把自述草稿写到：${draftPath}\n` +
+    `本轮结束时插件按改动量阈值落成最终文档：改动大→新完整基线（${outputPath}），改动小→单开补丁文件；` +
+    `随后自动核验行号/符号并提示「写入完成」或「写入失败」；若未写草稿，会写入 ${outputPath}.error.txt 并提示「写入失败」。`;
   notifyStatus('started', 'success', startedText);
   return {
     kind: 'success',

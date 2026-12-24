@@ -287,5 +287,92 @@ t('DSH 非回归：入口、client、cordis patch 与 package.json dsh 字段原
   assert.ok(patch.includes("name: 'dsh-ai-history'"));
 });
 
+// ---------------------------------------------------------------- 8. 迭代自述改动量阈值（delta）
+
+t('桥 delta-before 与 task-context：输出草稿路径与任务前核心代码指纹', () => {
+  const tmp = makeTmp();
+  try {
+    const dir = makeProject(tmp);
+    const ctx = runBridge(['task-context', '--cwd', dir, '--task', '把 add 改成减法']);
+    assert.equal(ctx.outputPath, path.join(dir, 'proj.interpret.md'));
+    assert.equal(ctx.draftPath, path.join(dir, 'proj.interpret.draft.md'));
+    assert.ok(ctx.instruction.includes('<!-- ai-history: semantic-major -->'));
+    assert.ok(ctx.instruction.includes(ctx.draftPath));
+    assert.ok(ctx.instruction.includes(ctx.outputPath));
+    const beforePath = path.join(tmp, 'before.json');
+    const b = runBridge(['delta-before', '--cwd', dir, '--out', beforePath]);
+    assert.equal(b.files, 1);
+    const fp = JSON.parse(fs.readFileSync(beforePath, 'utf8'));
+    assert.ok(fp['src/math.js'] && fp['src/math.js'].length >= 3);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+t('桥 finalize-task：小改→单开补丁文件、不动基线；缺 before→保守完整基线', () => {
+  const tmp = makeTmp();
+  try {
+    const dir = makeProject(tmp);
+    const baselinePath = path.join(dir, 'proj.interpret.md');
+    const draftPath = path.join(dir, 'proj.interpret.draft.md');
+    const beforePath = path.join(tmp, 'before.json');
+    // 先建基线（无 before）
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    const r0 = runBridge(['finalize-task', draftPath, '--cwd', dir]);
+    assert.equal(r0.outputPath, baselinePath);
+    assert.equal(r0.delta.mode, 'full');
+    assert.equal(fs.existsSync(draftPath), false);
+    const mtimeBefore = fs.statSync(baselinePath).mtimeMs;
+
+    // 任务前指纹 + 小改（加 1 行注释）
+    runBridge(['delta-before', '--cwd', dir, '--out', beforePath]);
+    fs.writeFileSync(path.join(dir, 'src', 'math.js'), 'export function add(a, b) {\n  // tiny\n  return a + b;\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    const r1 = runBridge(['finalize-task', draftPath, '--cwd', dir, '--before', beforePath]);
+    assert.equal(r1.delta.mode, 'patch');
+    assert.equal(r1.outputPath, path.join(dir, 'proj.interpret.patch-01.md'));
+    assert.equal(fs.statSync(baselinePath).mtimeMs, mtimeBefore, '补丁不应覆盖基线');
+    assert.ok(fs.existsSync(`${r1.outputPath}.slices.json`));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+t('桥 finalize-task：大改→新完整基线；semantic-major 标记只升级不降级', () => {
+  const tmp = makeTmp();
+  try {
+    const dir = makeProject(tmp);
+    const beforePath = path.join(tmp, 'before.json');
+    const draftPath = path.join(dir, 'proj.interpret.draft.md');
+    const baselinePath = path.join(dir, 'proj.interpret.md');
+    // 基线
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    runBridge(['finalize-task', draftPath, '--cwd', dir]);
+
+    // 大改：加 120 行
+    runBridge(['delta-before', '--cwd', dir, '--out', beforePath]);
+    const lines = ['export function add(a, b) {', '  return a + b;'];
+    for (let i = 0; i < 120; i++) lines.push(`  // big ${i}`);
+    lines.push('}', '');
+    fs.writeFileSync(path.join(dir, 'src', 'math.js'), lines.join('\n'), 'utf8');
+    fs.writeFileSync(draftPath, makeDraft(), 'utf8');
+    const rBig = runBridge(['finalize-task', draftPath, '--cwd', dir, '--before', beforePath]);
+    assert.equal(rBig.delta.mode, 'full');
+    assert.ok(rBig.delta.coreChangedLines > 100);
+    assert.ok(rBig.delta.coreFingerprint || JSON.parse(fs.readFileSync(rBig.slicesPath, 'utf8')).delta.coreFingerprint);
+
+    // semantic-major：小改但首行带标记 → full
+    runBridge(['delta-before', '--cwd', dir, '--out', beforePath]);
+    fs.writeFileSync(path.join(dir, 'src', 'math.js'), 'export function add(a, b) {\n  // tiny\n  return a + b;\n}\n', 'utf8');
+    fs.writeFileSync(draftPath, '<!-- ai-history: semantic-major -->\n' + makeDraft(), 'utf8');
+    const rSm = runBridge(['finalize-task', draftPath, '--cwd', dir, '--before', beforePath]);
+    assert.equal(rSm.delta.mode, 'full');
+    assert.equal(rSm.delta.semanticMajor, true);
+    assert.equal(fs.readFileSync(baselinePath, 'utf8').includes('ai-history: semantic-major'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exitCode = 1;

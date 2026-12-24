@@ -17,11 +17,12 @@
  *
  * 用法：node bridge.mjs <command> [args...]
  *   parse          <rawInput> [--cwd <dir>]                        解析 /h 输入为三种模式
- *   task-context   [--cwd <dir>] [--task <text>]                   任务模式工作区 + 自述指令
+ *   task-context   [--cwd <dir>] [--task <text>]                   任务模式工作区 + 自述草稿指令
+ *   delta-before   [--cwd <dir>] [--out <file>]                    抓取任务前核心代码指纹
  *   prepare        <inputPath> [--cwd <dir>] [--out <file>]        生成快照与解读提示词
  *   finalize       <preparedJson> [draftPath]                      锚点解析 + 引文核验 + 落盘
  *   finalize-posthoc <inputPath> <draftPath> [--cwd <dir>]         事后解读一步落盘
- *   finalize-task    <draftPath> [--cwd <dir>]                     任务模式收尾一步落盘
+ *   finalize-task    <draftPath> [--cwd <dir>] [--before <json>]   任务模式收尾：按改动量阈值落成基线/补丁
  *   error          <preparedJson> <message>                        写 .error.txt
  *   history-bundle <eventsJson> [--out <file>]                     会话事件 → history 提示词
  *   version                                                        打印适配层信息
@@ -63,6 +64,7 @@ const coreUrl = (name) => pathToFileURL(path.join(CORE_LIB, name)).href;
 const core = await import(coreUrl('file-interpret.js'));
 const sessionBundle = await import(coreUrl('session-bundle.js'));
 const historyCore = await import(coreUrl('history.js'));
+const deltaCore = await import(coreUrl('interpret-delta.js'));
 const {
   prepareFileInterpretation,
   finalizeFileInterpretation,
@@ -71,6 +73,12 @@ const {
   resolveTaskWorkspace,
   buildTaskSelfReportInstruction,
 } = core;
+const {
+  decideInterpretOutput,
+  deltaSlicesMeta,
+  snapshotCoreFingerprint,
+  listPatchFiles,
+} = deltaCore;
 const { buildHistoryBundleFromEvents } = sessionBundle;
 const { buildHistoryPrompt } = historyCore;
 
@@ -136,6 +144,7 @@ function run() {
       commands: [
         'parse',
         'task-context',
+        'delta-before',
         'prepare',
         'finalize',
         'finalize-posthoc',
@@ -163,11 +172,30 @@ function run() {
   if (command === 'task-context') {
     const { opts } = parseArgs(rest, ['cwd', 'task']);
     const cwd = typeof opts.cwd === 'string' ? opts.cwd : process.cwd();
-    const { workspace, outputPath } = resolveTaskWorkspace(cwd);
+    const { workspace, outputPath, draftPath } = resolveTaskWorkspace(cwd);
     const instruction = typeof opts.task === 'string'
-      ? buildTaskSelfReportInstruction({ workspace, outputPath, task: opts.task })
+      ? buildTaskSelfReportInstruction({
+          workspace,
+          outputPath: draftPath,
+          baselinePath: outputPath,
+          task: opts.task,
+          deltaMode: true,
+        })
       : undefined;
-    emit({ ok: true, workspace, outputPath, ...(instruction ? { instruction } : {}) });
+    emit({ ok: true, workspace, outputPath, draftPath, ...(instruction ? { instruction } : {}) });
+    return;
+  }
+
+  if (command === 'delta-before') {
+    const { opts } = parseArgs(rest, ['cwd', 'out']);
+    const cwd = typeof opts.cwd === 'string' ? opts.cwd : process.cwd();
+    const fingerprint = snapshotCoreFingerprint(cwd);
+    if (typeof opts.out === 'string' && opts.out.trim()) {
+      writeJson(opts.out, fingerprint);
+      emit({ ok: true, out: path.resolve(opts.out), files: Object.keys(fingerprint).length });
+    } else {
+      emit({ ok: true, fingerprint });
+    }
     return;
   }
 
@@ -216,7 +244,7 @@ function run() {
   }
 
   if (command === 'finalize-task') {
-    const { positional, opts } = parseArgs(rest, ['cwd']);
+    const { positional, opts } = parseArgs(rest, ['cwd', 'before']);
     const draftPath = positional[0];
     if (!draftPath) throw new Error('finalize-task 需要 <draftPath>');
     const cwd = typeof opts.cwd === 'string' ? opts.cwd : process.cwd();
@@ -235,7 +263,31 @@ function run() {
       fail(error.message, 'ERR_HISTORY_TASK_REPORT_MISSING', { workspace, outputPath, errorPath });
       return;
     }
-    emit({ ok: true, ...finalizeFileInterpretation(prepared, draft) });
+    // 任务前核心代码指纹：由 delta-before 生成，缺则保守落成完整基线
+    let beforeFingerprint = null;
+    if (typeof opts.before === 'string' && opts.before.trim()) {
+      beforeFingerprint = readJson(opts.before);
+    }
+    const plan = decideInterpretOutput({
+      workspace,
+      baselinePath: outputPath,
+      beforeFingerprint,
+      draftText: draft,
+    });
+    const { decision, finalPath, afterFingerprint } = plan;
+    const destPrepared = finalPath === prepared.outputPath ? prepared : { ...prepared, outputPath: finalPath };
+    const result = finalizeFileInterpretation(destPrepared, draft, deltaSlicesMeta(decision, afterFingerprint, finalPath));
+    // 清理草稿；压实成新基线时清掉被合并的旧补丁链
+    const rm = (p) => { try { fs.rmSync(p, { force: true }); } catch { /* ignore */ } };
+    if (path.resolve(draftPath) !== path.resolve(outputPath)) rm(draftPath);
+    if (decision.mode === 'full' && decision.compact) {
+      for (const patch of listPatchFiles(outputPath)) {
+        rm(patch.path);
+        rm(`${patch.path}.slices.json`);
+        rm(`${patch.path}.error.txt`);
+      }
+    }
+    emit({ ok: true, ...result, delta: decision });
     return;
   }
 
