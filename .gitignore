@@ -3,3 +3,5 @@ node_modules/
 .workbuddy-ai/
 # 生成失败说明（临时排错产物）
 *.error.txt
+# 开放平台技能 zip 打包输出目录
+dist/

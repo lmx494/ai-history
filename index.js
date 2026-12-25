@@ -50,10 +50,15 @@ const SLOT_KIND = 'history';
 const CAPABILITIES = ['generate_history_artifact'];
 
 const GATEWAY_KEYS = ['baseUrl', 'apiKeyFile', 'apiKey', 'historyModel', 'historyTimeoutMs'];
-// /h 后台任务进度事件：写入 session 日志（log-only，不进模型上下文），
-// 由宿主实时流式同步到浏览器客户端的 session.eventSource。
-// 注意：不能靠服务端 ctx.emit('command/executed')——那是浏览器本地事件，服务端发出客户端收不到。
-const INTERPRET_STATUS_EVENT = 'ai-history/interpret-status';
+// /h 后台任务进度：只放进程内内存（不写 session 日志），由客户端轮询
+// GET /ai-history/status?session=<id>&since=<seq> 获取。
+// 注意：不能往 session 日志写自定义事件类型——当前 harness 的会话恢复器不认识
+// 未知事件类型（未带 ignorable:true）会拒绝解析整份日志，导致该会话再也打不开/新建失败；
+// 也不能靠服务端 ctx.emit('command/executed')——那是浏览器本地事件，服务端发出客户端收不到。
+const STATUS_ROUTE_PATH = '/ai-history';
+const STATUS_RING_MAX = 50;
+const STATUS_SESSION_MAX = 200;
+const interpretStatusHub = new Map(); // sessionId -> { seq, items: [{ seq, time, jobId, stage, kind, text, outputPath }] }
 // 后台文件解读任务：/h <路径> 立即返回，模型生成在后台完成；供测试等待全部落盘。
 const pendingFileInterpretations = new Set();
 // 任务模式（/h <任务>）：等待当前会话执行 AI 本轮结束（turn/end）后核验其当场写的自述文档。
@@ -196,6 +201,31 @@ export function apply(ctx, config) {
     ctx.logger?.warn?.(`[ai-history] 注册 session/event 监听失败（/h 任务模式不可用）：${String(e?.message || e)}`);
   }
 
+  // 0) /h 进度状态 API：客户端在 /h 命令执行后轮询 /ai-history/status 获取后台完成/失败状态。
+  //    只放进程内内存，不写 session 日志（自定义事件类型会让 harness 拒绝恢复该会话日志）。
+  try {
+    if (ctx.webServer && typeof ctx.webServer.register === 'function') {
+      const disposeRoute = ctx.webServer.register(
+        { kind: 'prefix', path: STATUS_ROUTE_PATH, handler: handleInterpretStatusRequest },
+        'ai-history: /h 进度状态 API',
+      );
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(
+          () => () => {
+            try {
+              disposeRoute?.();
+            } catch {
+              /* ignore dispose error */
+            }
+          },
+          'ai-history: /h status route',
+        );
+      }
+    }
+  } catch (e) {
+    ctx.logger?.warn?.(`[ai-history] /h 进度状态 API 注册失败（已跳过，客户端将收不到后台完成提示）：${String(e?.message || e)}`);
+  }
+
   // 1) 独立工具（不依赖 workflow-engine）
   if (ctx.tools && typeof ctx.tools.register === 'function' && typeof ctx.effect === 'function') {
     ctx.effect(() => {
@@ -316,20 +346,98 @@ function commandJobId(invocation) {
 }
 
 /**
- * 统一的 /h 进度事件写入器（posthoc 与 task 两条分支共用，避免两边口径漂移）：
- * 写 log-only 会话事件，由宿主流式同步到客户端 eventSource。
+ * 统一的 /h 进度写入器（posthoc 与 task 两条分支共用，避免两边口径漂移）：
+ * 写入进程内 status hub（不落 session 日志），由客户端轮询 `/ai-history/status` 读取。
  */
 function makeNotifyStatus(session, jobId, outputPath, logger) {
   return (stage, kind, text) => {
     try {
-      if (!session || typeof session.append !== 'function') return false;
-      session.append(INTERPRET_STATUS_EVENT, { jobId, stage, kind, text, outputPath });
-      return true;
+      return publishInterpretStatus(session, { jobId, stage, kind, text, outputPath });
     } catch (e) {
-      logger?.warn?.(`[ai-history] /h 进度事件写入 session 失败：${String(e?.message || e)}`);
+      logger?.warn?.(`[ai-history] /h 进度状态写入失败：${String(e?.message || e)}`);
       return false;
     }
   };
+}
+
+/** 取会话 id（客户端轮询时也用同一个 id 作 key）。 */
+function sessionIdOf(session) {
+  return String(session?.id ?? session?.sessionId ?? session?.header?.id ?? session?.meta?.id ?? '') || '';
+}
+
+/**
+ * 发布一条 /h 进度状态到进程内 hub（保留最近 STATUS_RING_MAX 条，按会话隔离）。
+ * 不写 session 日志：自定义事件类型会让当前 harness 拒绝恢复该会话日志。
+ */
+export function publishInterpretStatus(session, data) {
+  const sid = sessionIdOf(session);
+  if (!sid) return false;
+  let box = interpretStatusHub.get(sid);
+  if (!box) {
+    box = { seq: 0, items: [] };
+    interpretStatusHub.set(sid, box);
+  }
+  const item = { seq: ++box.seq, time: Date.now(), ...data };
+  box.items.push(item);
+  if (box.items.length > STATUS_RING_MAX) box.items.shift();
+  if (interpretStatusHub.size > STATUS_SESSION_MAX) {
+    const oldest = interpretStatusHub.keys().next().value;
+    interpretStatusHub.delete(oldest);
+  }
+  return true;
+}
+
+/**
+ * 读取某会话的进度状态。
+ * - since 缺省/非法：只回水位 nextSeq（取最近一条 started 的 seq，让本次轮询跳过历史与本次 started，
+ *   同时不会漏掉水位探测期间已抢先落盘的 completed——它的 seq 更大）；
+ * - since 为数字：返回 seq > since 的状态，nextSeq 为当前最大 seq。
+ */
+export function readInterpretStatus(sessionId, since) {
+  const sid = String(sessionId || '');
+  const box = interpretStatusHub.get(sid);
+  const maxSeq = box ? box.seq : 0;
+  const sinceNum = since === undefined || since === null || since === '' ? NaN : Number(since);
+  if (!Number.isFinite(sinceNum) || sinceNum < 0) {
+    let watermark = maxSeq;
+    if (box) {
+      for (let i = box.items.length - 1; i >= 0; i--) {
+        if (box.items[i].stage === 'started') {
+          watermark = box.items[i].seq;
+          break;
+        }
+      }
+    }
+    return { ok: true, items: [], nextSeq: watermark };
+  }
+  const items = box ? box.items.filter((it) => it.seq > sinceNum) : [];
+  return { ok: true, items, nextSeq: maxSeq };
+}
+
+/** `/ai-history/status` HTTP 处理器（fail-open，只读、无副作用；状态仅进程内瞬时数据）。 */
+function handleInterpretStatusRequest(req, res) {
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1');
+    // 宿主可能挂成 /api/ai-history/status、/ai-history/status 或 /api/status，逐层去前缀
+    let p = u.pathname.replace(/^\/api(?=\/)/, '').replace(/^\/ai-history(?=\/|$)/, '') || '/';
+    if (p !== '/status') {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: 'not found' }));
+      return;
+    }
+    const sid = u.searchParams.get('session') || '';
+    const sinceParam = u.searchParams.get('since');
+    const body = readInterpretStatus(sid, sinceParam === null || sinceParam === '' ? null : Number(sinceParam));
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  } catch (e) {
+    try {
+      res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ ok: false, error: String(e?.message || e).slice(0, 300) }));
+    } catch {
+      /* 连接已断开 */
+    }
+  }
 }
 
 /** 与 workflow-engine execute-agent 同口径：turn/end 或 data.reason.kind==='completed' 视为一轮结束。 */

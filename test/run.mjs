@@ -15,7 +15,7 @@ import {
   createCandidatePushService,
 } from '../lib/history.js';
 import { validateHistoryOutput } from '../lib/contracts.js';
-import { apply, waitForPendingFileInterpretations } from '../index.js';
+import { apply, waitForPendingFileInterpretations, readInterpretStatus } from '../index.js';
 import { stripOuterQuotes } from '../lib/session-bundle.js';
 import {
   prepareFileInterpretation,
@@ -584,10 +584,17 @@ t('apply 注册 ai_history 工具，并 fail-open 注册 history 槽位', async 
 function makeCommandCtx(chat) {
   const registrations = [];
   const eventHandlers = [];
+  const routes = [];
   const ctx = {
     logger: { warn() {}, info() {} },
     on(event, fn) {
       if (event === 'session/event') eventHandlers.push(fn);
+    },
+    webServer: {
+      register(def, desc) {
+        routes.push({ def, desc });
+        return () => {};
+      },
     },
     tools: {
       register() {
@@ -619,6 +626,7 @@ function makeCommandCtx(chat) {
     def._sessionEvent = (session, event) => {
       for (const h of eventHandlers) h(session, event);
     };
+    def._routes = routes;
   }
   return def;
 }
@@ -1951,7 +1959,7 @@ t('/h 落盘：追加“引用核验≠理解正确”的口径说明，且不�
   }
 });
 
-t('/h 后台任务通过 session.append 写入 started 与 completed/error 进度事件', async () => {
+t('/h 后台进度经进程内 status hub 发布（不写 session 日志），started/completed/error 齐全', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-events-'));
   try {
     const okFile = path.join(dir, 'ok.js');
@@ -1975,16 +1983,22 @@ t('/h 后台任务通过 session.append 写入 started 与 completed/error 进�
     });
     assert.equal(okRes.kind, 'success');
     await waitForPendingFileInterpretations();
-    const okEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
-    assert.equal(okEvents.length, 2);
-    assert.equal(okEvents[0].data.stage, 'started');
-    assert.equal(okEvents[0].data.jobId, 'cmd-ok-1');
-    assert.equal(okEvents[1].data.stage, 'completed');
-    assert.equal(okEvents[1].data.kind, 'success');
-    assert.equal(okEvents[1].data.jobId, 'cmd-ok-1');
-    assert.match(okEvents[1].data.text, /interpret 文档已写入/);
+    // 根因回归：绝不能再往 session 日志追加自定义事件类型（会让 harness 拒绝恢复该会话）
+    assert.equal(appended.length, 0, '不应向 session 日志写入自定义事件');
+    const first = readInterpretStatus('sess-progress', 0);
+    assert.equal(first.ok, true);
+    assert.equal(first.items.length, 2);
+    assert.equal(first.items[0].stage, 'started');
+    assert.equal(first.items[0].jobId, 'cmd-ok-1');
+    assert.equal(first.items[1].stage, 'completed');
+    assert.equal(first.items[1].kind, 'success');
+    assert.equal(first.items[1].jobId, 'cmd-ok-1');
+    assert.match(first.items[1].text, /interpret 文档已写入/);
+    // 无 since → 只回水位：取最近一条 started 的 seq（跳过历史与本次 started，又不漏抢先落盘的 completed）
+    const watermark = readInterpretStatus('sess-progress');
+    assert.equal(watermark.items.length, 0);
+    assert.equal(watermark.nextSeq, first.items[0].seq);
 
-    appended.length = 0;
     const failDef = makeCommandCtx(async () => { throw new Error('model boom'); });
     const failRes = await failDef.handler({
       rawInput: okFile,
@@ -1994,11 +2008,52 @@ t('/h 后台任务通过 session.append 写入 started 与 completed/error 进�
     });
     assert.equal(failRes.kind, 'success');
     await waitForPendingFileInterpretations();
-    const failEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
-    assert.equal(failEvents.length, 2);
-    assert.equal(failEvents[1].data.stage, 'completed');
-    assert.equal(failEvents[1].data.kind, 'error');
-    assert.match(failEvents[1].data.text, /model boom/);
+    assert.equal(appended.length, 0);
+    const next = readInterpretStatus('sess-progress', first.nextSeq);
+    assert.equal(next.items.length, 2);
+    assert.equal(next.items[1].stage, 'completed');
+    assert.equal(next.items[1].kind, 'error');
+    assert.match(next.items[1].text, /model boom/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t('/ai-history/status 只读 HTTP 路由：注册在 /ai-history 前缀，按 session 返回状态 JSON', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-route-'));
+  try {
+    const file = path.join(dir, 'ok.js');
+    fs.writeFileSync(file, 'export const ok = 1;\n', 'utf8');
+    const def = makeCommandCtx(async () => '# ok interpret\n\n## 步骤\n步骤 1：导出常量 ok。\n');
+    const route = (def._routes || []).find((r) => r.def?.path === '/ai-history');
+    assert.ok(route, '应注册 /ai-history 前缀路由');
+    assert.equal(route.def.kind, 'prefix');
+    assert.equal(typeof route.def.handler, 'function');
+    const session = { id: 'sess-route', snapshotEvents: () => [] };
+    const res = await def.handler({ rawInput: file, commandId: 'cmd-route-1', agent: { session } });
+    assert.equal(res.kind, 'success');
+    await waitForPendingFileInterpretations();
+
+    const call = async (url) => {
+      let code = 0;
+      let body = '';
+      const fakeRes = {
+        writeHead(c) { code = c; },
+        end(b) { body = b || ''; },
+      };
+      await route.def.handler({ url, method: 'GET' }, fakeRes);
+      return { code, json: JSON.parse(body) };
+    };
+    const all = await call('/ai-history/status?session=sess-route&since=0');
+    assert.equal(all.code, 200);
+    assert.equal(all.json.ok, true);
+    assert.equal(all.json.items.length, 2);
+    assert.equal(all.json.items[1].stage, 'completed');
+    const wm = await call('/api/ai-history/status?session=sess-route');
+    assert.equal(wm.json.items.length, 0);
+    assert.equal(wm.json.nextSeq, all.json.items[0].seq);
+    const missing = await call('/ai-history/other');
+    assert.equal(missing.code, 404);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2068,6 +2123,16 @@ t('parseInterpretInput 区分三种模式：空=history、路径=posthoc、其�
     const ws = resolveTaskWorkspace(dir);
     assert.equal(ws.workspace, dir);
     assert.equal(ws.outputPath, path.join(dir, `${path.basename(dir)}.interpret.md`));
+    // 校验的是会话工作区本身，不再把工作区当用户输入塞给 resolveInputPath，也不静默回退 process.cwd()
+    assert.throws(() => resolveTaskWorkspace(undefined), /ERR_HISTORY_TASK_CWD_MISSING/);
+    assert.throws(() => resolveTaskWorkspace('   '), /ERR_HISTORY_TASK_CWD_MISSING/);
+    assert.throws(
+      () => resolveTaskWorkspace(path.join(dir, 'no-such-workspace')),
+      /ERR_HISTORY_TASK_WORKSPACE_NOT_FOUND/,
+    );
+    const notDir = path.join(dir, 'not-a-dir.txt');
+    fs.writeFileSync(notDir, 'x', 'utf8');
+    assert.throws(() => resolveTaskWorkspace(notDir), /ERR_HISTORY_TASK_WORKSPACE_NOT_DIR/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2196,12 +2261,13 @@ t('/h <任务>：steer 执行 AI 在当前工作区完成任务，turn/end 后�
     assert.ok(msg.content[0].text.includes(outputPath));
     assert.ok(msg.content[0].text.includes(`当前工作区（目录）：${dir}`));
 
-    // started 进度事件（客户端据此显示「AI 正在工作」）
-    const startedEvents = appended.filter((e) => e.type === 'ai-history/interpret-status');
+    // started 进度状态（客户端据此显示「AI 正在工作」）
+    const startedEvents = readInterpretStatus('sess-task-1', 0).items.filter((e) => e.stage === 'started');
     assert.equal(startedEvents.length, 1);
-    assert.equal(startedEvents[0].data.stage, 'started');
-    assert.equal(startedEvents[0].data.jobId, 'cmd-task-1');
-    assert.equal(startedEvents[0].data.outputPath, outputPath);
+    assert.equal(startedEvents[0].stage, 'started');
+    assert.equal(startedEvents[0].jobId, 'cmd-task-1');
+    assert.equal(startedEvents[0].outputPath, outputPath);
+    assert.equal(appended.length, 0, '不应向 session 日志写入自定义事件');
     // 还没到 turn/end：不能提前核验/写文件
     assert.equal(fs.existsSync(outputPath), false);
 
@@ -2213,17 +2279,17 @@ t('/h <任务>：steer 执行 AI 在当前工作区完成任务，turn/end 后�
     // 非 turn/end 事件不触发核验
     def._sessionEvent(session, { type: 'step/end', data: {} });
     await waitForPendingFileInterpretations();
-    assert.equal(appended.filter((e) => e.data?.stage === 'completed').length, 0);
+    assert.equal(readInterpretStatus('sess-task-1', 0).items.filter((e) => e.stage === 'completed').length, 0);
 
     // 本轮结束 → 自动核验
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
 
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    const completed = readInterpretStatus('sess-task-1', 0).items.filter((e) => e.stage === 'completed');
     assert.equal(completed.length, 1);
-    assert.equal(completed[0].data.kind, 'success');
-    assert.equal(completed[0].data.jobId, 'cmd-task-1');
-    assert.match(completed[0].data.text, /执行 AI 自述已核验并写入/);
+    assert.equal(completed[0].kind, 'success');
+    assert.equal(completed[0].jobId, 'cmd-task-1');
+    assert.match(completed[0].text, /执行 AI 自述已核验并写入/);
 
     const doc = fs.readFileSync(outputPath, 'utf8');
     assert.match(doc, /核验口径说明/);
@@ -2238,7 +2304,7 @@ t('/h <任务>：steer 执行 AI 在当前工作区完成任务，turn/end 后�
     // 同一 turn/end 不会重复收尾（任务已从 pendingTaskReports 移除）
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
-    assert.equal(appended.filter((e) => e.data?.stage === 'completed').length, 1);
+    assert.equal(readInterpretStatus('sess-task-1', 0).items.filter((e) => e.stage === 'completed').length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -2271,11 +2337,11 @@ t('/h <任务>：执行 AI 没写自述文档时写 error.txt 并提示写入失
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
 
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    const completed = readInterpretStatus('sess-task-2', 0).items.filter((e) => e.stage === 'completed');
     assert.equal(completed.length, 1);
-    assert.equal(completed[0].data.kind, 'error');
-    assert.match(completed[0].data.text, /任务模式核验失败/);
-    assert.match(completed[0].data.text, /ERR_HISTORY_TASK_REPORT_MISSING/);
+    assert.equal(completed[0].kind, 'error');
+    assert.match(completed[0].text, /任务模式核验失败/);
+    assert.match(completed[0].text, /ERR_HISTORY_TASK_REPORT_MISSING/);
     const errPath = `${outputPath}.error.txt`;
     assert.equal(fs.existsSync(errPath), true);
     assert.match(fs.readFileSync(errPath, 'utf8'), /ERR_HISTORY_TASK_REPORT_MISSING/);
@@ -2315,9 +2381,9 @@ t('/h <任务>：会话没有 id 时按 cwd 退化匹配待收尾任务', async 
     def._sessionEvent({ header: { cwd: dir } }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
 
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
-    assert.equal(completed.length, 1);
-    assert.equal(completed[0].data.kind, 'success');
+    // 会话无 id → 无客户端可推送（状态按 session id 归档，不强写任何日志）；核验仍按 cwd 匹配完成落盘
+    assert.equal(appended.length, 0, '不应向 session 日志写入自定义事件');
+    assert.equal(readInterpretStatus('', 0).items.length, 0);
     assert.match(fs.readFileSync(outputPath, 'utf8'), /a\.js#foo@1/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -2359,26 +2425,18 @@ t('/h <任务>：宿主不支持 steer 时返回明确错误；重复发起任�
     fs.writeFileSync(path.join(dir, `${path.basename(dir)}.interpret.draft.md`), makeTaskDoc().replace(/a\.js/g, 'c.js'), 'utf8');
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    const completed = readInterpretStatus('sess-task-dup', 0).items.filter((e) => e.stage === 'completed');
     assert.equal(completed.length, 1);
-    assert.equal(completed[0].data.jobId, 'cmd-dup-2');
-    assert.equal(completed[0].data.kind, 'success');
+    assert.equal(completed[0].jobId, 'cmd-dup-2');
+    assert.equal(completed[0].kind, 'success');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-t('client.js 通过 eventSource 接收后台完成事件（去重“正在工作”，且不遗漏写入完成/失败）', async () => {
+t('client.js 轮询 /ai-history/status 接收后台完成状态（去重“正在工作”，且不遗漏写入完成/失败）', async () => {
   const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let def;
-  const sandbox = {
-    window: { __ModuleLoader__: { load(d) { def = d; } } },
-    console,
-  };
-  vm.runInNewContext(src, sandbox, { filename: 'client.js' });
-  const plugin = def.factory(function () {
-    throw new Error('client.js 不应再依赖 React 或 slots');
-  });
   const notices = [];
   const listeners = {};
   const conversation = {
@@ -2389,26 +2447,33 @@ t('client.js 通过 eventSource 接收后台完成事件（去重“正在工作
     },
   };
   const actx = { get(name) { return name === 'conversation' ? conversation : undefined; } };
+  const sessions = { scope: () => actx };
 
-  // 模拟 DSH 客户端 SessionBinding.eventSource（ObservableSnapshot<SessionEventWindow>）
-  let windowSeq = 0;
-  let win = { entries: [], revision: 0, change: { kind: 'replace', entries: [] } };
-  const subs = new Set();
-  const eventSource = {
-    getSnapshot: () => win,
-    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+  // 模拟浏览器轮询：fetch 按队列返回状态；setTimeout 手动触发
+  const fetchCalls = [];
+  let nextBodies = [];
+  const timers = [];
+  const flush = async () => {
+    for (let i = 0; i < 8; i++) await Promise.resolve();
   };
-  function pushSessionEvent(type, data) {
-    const ev = { type, seq: ++windowSeq, time: Date.now(), data };
-    const entry = { type: 'event', event: ev };
-    win = { entries: [...win.entries, entry], revision: win.revision + 1, change: { kind: 'append', entries: [entry] } };
-    for (const fn of subs) fn();
-  }
-
-  const sessions = {
-    scope: () => actx,
-    binding: () => ({ sessionId: 'session-a', eventSource, ctx: actx }),
+  const sandbox = {
+    window: { __ModuleLoader__: { load(d) { def = d; } } },
+    console,
+    fetch: async (url) => {
+      fetchCalls.push(url);
+      const body = nextBodies.shift() || { ok: true, items: [], nextSeq: 0 };
+      return { ok: true, json: async () => body };
+    },
+    setTimeout: (fn) => {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout: () => {},
   };
+  vm.runInNewContext(src, sandbox, { filename: 'client.js' });
+  const plugin = def.factory(function () {
+    throw new Error('client.js 不应再依赖 React 或 slots');
+  });
   plugin.apply({
     on(name, fn) { (listeners[name] ||= []).push(fn); },
     get(name) { return name === 'sessions' ? sessions : undefined; },
@@ -2417,66 +2482,93 @@ t('client.js 通过 eventSource 接收后台完成事件（去重“正在工作
 
   const cmdListener = listeners['command/executed'][0];
   const startedText = '已开始后台生成 interpret 文档：C:\\tmp\\a.interpret.md';
-  // 1) command/executed 立即到达：弹出一次“AI 正在工作”
+
+  // 1) command/executed 立即到达：弹出一次“AI 正在工作”；随后首轮轮询取水位（不带 since）
+  nextBodies = [{ ok: true, items: [], nextSeq: 1 }];
   cmdListener('session-a', 'h', { kind: 'success', text: startedText });
   assert.equal(notices.length, 1);
   assert.match(notices[0].text, /AI 正在工作/);
+  await flush();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0], '/ai-history/status?session=session-a');
+  assert.equal(timers.length, 1, '首轮水位后应安排下一次轮询');
 
-  // 2) session 流里的 started 事件（内容相同）被去重，不重复弹窗
-  pushSessionEvent('ai-history/interpret-status', { jobId: 'j1', stage: 'started', kind: 'success', text: startedText });
-  assert.equal(notices.length, 1);
-
-  // 3) 后台写完：session 流里的 completed 事件触发“写入完成”
-  pushSessionEvent('ai-history/interpret-status', {
-    jobId: 'j1',
-    stage: 'completed',
-    kind: 'success',
-    text: 'interpret 文档已写入：C:\\tmp\\a.interpret.md（2345 字符）',
-  });
+  // 2) 后台写完：轮询拿到 completed=success → 写入完成，且停止轮询
+  nextBodies = [
+    {
+      ok: true,
+      items: [
+        {
+          seq: 2,
+          stage: 'completed',
+          kind: 'success',
+          text: 'interpret 文档已写入：C:\\tmp\\a.interpret.md（2345 字符）',
+        },
+      ],
+      nextSeq: 2,
+    },
+  ];
+  timers.shift()();
+  await flush();
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(fetchCalls[1], '/ai-history/status?session=session-a&since=1');
   assert.equal(notices.length, 2);
   assert.match(notices[1].text, /写入完成/);
   assert.match(notices[1].text, /2345 字符/);
+  assert.equal(timers.length, 0, '收到 completed 后应停止轮询');
 
-  // 4) 后台失败：触发“写入失败”；无关事件类型被忽略
-  pushSessionEvent('command/done', { kind: 'success', text: 'unrelated' });
-  assert.equal(notices.length, 2);
-  pushSessionEvent('ai-history/interpret-status', {
-    jobId: 'j2',
-    stage: 'completed',
-    kind: 'error',
-    text: 'ai-history /h 生成失败：模型超时',
-  });
-  assert.equal(notices.length, 3);
-  assert.match(notices[2].text, /写入失败/);
-  assert.match(notices[2].text, /模型超时/);
+  // 3) 后台失败：触发“写入失败”
+  nextBodies = [{ ok: true, items: [], nextSeq: 4 }];
+  cmdListener('session-b', 'h', { kind: 'success', text: startedText });
+  await flush();
+  nextBodies = [
+    {
+      ok: true,
+      items: [{ seq: 5, stage: 'completed', kind: 'error', text: 'ai-history /h 生成失败：模型超时' }],
+      nextSeq: 5,
+    },
+  ];
+  timers.shift()();
+  await flush();
+  const failNotice = notices.find((n) => /写入失败/.test(n.text));
+  assert.ok(failNotice, '应弹出写入失败');
+  assert.match(failNotice.text, /模型超时/);
+  assert.equal(timers.length, 0);
 
-  // 5) 同一任务若之后又收到 command/executed completed（幂等），不重复弹完成通知
-  cmdListener('session-a', 'h', {
-    kind: 'error',
-    stage: 'completed',
-    text: 'ai-history /h 生成失败：模型超时',
-  });
-  assert.equal(notices.length, 3);
+  // 4) 无关命令 / 同步返回的失败：不轮询
+  const fetchCountBefore = fetchCalls.length;
+  cmdListener('session-c', 'other', { kind: 'success', text: startedText });
+  cmdListener('session-d', 'h', { kind: 'error', text: 'ai-history /h 失败：ERR_HISTORY_PATH_NOT_FOUND' });
+  await flush();
+  assert.equal(fetchCalls.length, fetchCountBefore, '无关命令与同步失败不应发起轮询');
 
-  // 6) 任务模式（/h <任务>）：command/executed 的“已把任务交给执行 AI”也显示“AI 正在工作”，不误显示“已完成”
+  // 5) 任务模式（/h <任务>）：command/executed 的“已把任务交给执行 AI”显示“AI 正在工作”，不误显示“已完成”
   const taskStarted = '已把任务交给当前会话的执行 AI：把 foo 改成返回 2\n工作区：C:\\tmp\\proj';
-  cmdListener('session-a', 'h', { kind: 'success', text: taskStarted });
-  assert.equal(notices.length, 4);
-  assert.match(notices[3].text, /AI 正在工作/);
-  assert.doesNotMatch(notices[3].text, /已完成/);
-  // 同一 started 内容的 session 事件被去重
-  pushSessionEvent('ai-history/interpret-status', { jobId: 'j3', stage: 'started', kind: 'success', text: taskStarted });
-  assert.equal(notices.length, 4);
-  // 收尾完成 → 写入完成
-  pushSessionEvent('ai-history/interpret-status', {
-    jobId: 'j3',
-    stage: 'completed',
-    kind: 'success',
-    text: '执行 AI 自述已核验并写入：C:\\tmp\\proj\\proj.interpret.md（1234 字符）',
-  });
-  assert.equal(notices.length, 5);
-  assert.match(notices[4].text, /写入完成/);
-  assert.match(notices[4].text, /执行 AI 自述已核验并写入/);
+  nextBodies = [{ ok: true, items: [], nextSeq: 9 }];
+  cmdListener('session-e', 'h', { kind: 'success', text: taskStarted });
+  const taskStartNotice = notices[notices.length - 1];
+  assert.match(taskStartNotice.text, /AI 正在工作/);
+  assert.doesNotMatch(taskStartNotice.text, /已完成/);
+  await flush();
+  nextBodies = [
+    {
+      ok: true,
+      items: [
+        {
+          seq: 10,
+          stage: 'completed',
+          kind: 'success',
+          text: '执行 AI 自述已核验并写入：C:\\tmp\\proj\\proj.interpret.md（1234 字符）',
+        },
+      ],
+      nextSeq: 10,
+    },
+  ];
+  timers.shift()();
+  await flush();
+  const taskDone = notices[notices.length - 1];
+  assert.match(taskDone.text, /写入完成/);
+  assert.match(taskDone.text, /执行 AI 自述已核验并写入/);
 });
 
 // ---------------------------------------------------------------- 改动量阈值判据（delta）
@@ -2584,10 +2676,10 @@ t('delta：decideInterpretOutput + 完整 DSH 任务流（小改→补丁，累�
       fs.writeFileSync(draftPath, makeTaskDoc(), 'utf8');
       def._sessionEvent(session, { type: 'turn/end', data: { turn: counter, reason: { kind: 'completed' } } });
       await waitForPendingFileInterpretations();
-      const done = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+      const done = readInterpretStatus(`sess-d-${counter}`, 0).items.filter((e) => e.stage === 'completed');
       assert.equal(done.length, 1);
-      assert.equal(done[0].data.kind, 'success');
-      return done[0].data.text;
+      assert.equal(done[0].kind, 'success');
+      return done[0].text;
     };
 
     // 首次：无基线 → 完整基线
@@ -2734,10 +2826,10 @@ t('/h <任务>：任务开始时清掉遗留草稿，旧草稿不会被当成本
     // 本轮执行 AI 没写草稿 → 必须报错，而不是把旧草稿当成本轮自述落盘
     def._sessionEvent(session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
+    const completed = readInterpretStatus('stale-1', 0).items.filter((e) => e.stage === 'completed');
     assert.equal(completed.length, 1);
-    assert.equal(completed[0].data.kind, 'error');
-    assert.match(completed[0].data.text, /ERR_HISTORY_TASK_REPORT_MISSING/);
+    assert.equal(completed[0].kind, 'error');
+    assert.match(completed[0].text, /ERR_HISTORY_TASK_REPORT_MISSING/);
     assert.equal(fs.existsSync(baselinePath), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -2780,10 +2872,13 @@ t('/h <任务>：补丁写盘失败时错误说明写在补丁旁（不误报到
     def._sessionEvent(s2, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } });
     await waitForPendingFileInterpretations();
 
-    const completed = appended.filter((e) => e.type === 'ai-history/interpret-status' && e.data.stage === 'completed');
-    assert.equal(completed.length, 2);
-    assert.equal(completed[1].data.kind, 'error');
-    assert.match(completed[1].data.text, /ERR_HISTORY_SLICES_WRITE_FAILED/);
+    const p1 = readInterpretStatus('pe-1', 0).items.filter((e) => e.stage === 'completed');
+    assert.equal(p1.length, 1);
+    assert.equal(p1[0].kind, 'success');
+    const p2 = readInterpretStatus('pe-2', 0).items.filter((e) => e.stage === 'completed');
+    assert.equal(p2.length, 1);
+    assert.equal(p2[0].kind, 'error');
+    assert.match(p2[0].text, /ERR_HISTORY_SLICES_WRITE_FAILED/);
     assert.equal(fs.existsSync(`${patchPath}.error.txt`), true, '错误说明应写在补丁旁');
     assert.equal(fs.existsSync(`${baselinePath}.error.txt`), false, '不应误报到基线旁');
     assert.equal(fs.statSync(baselinePath).mtimeMs, baselineMtime, '基线不应被改动');

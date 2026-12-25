@@ -373,7 +373,9 @@ check('@§1 步骤3 关键实现附符号锚点作佐证且只能用符号索引
   assert(body.includes('符号索引'), '未要求符号名来自符号索引');
   assert(body.includes('不得杜撰'), '未禁止杜撰符号名');
   assert(body.includes('不要自带 `@行号`'), '未说明锚点不自带 @行号');
-  return '每步强制「代码定位」行：文件#符号 + 文件:行号区间（符号锚点不自带 @行号，索引真值覆盖）';
+  assert(body.includes('定位行必须挂本步骤的主入口函数'), '未要求定位行挂本步骤主入口函数');
+  assert(body.includes('不算主入口'), '未说明被调用的辅助函数不能当步骤定位行');
+  return '每步强制「代码定位」行：文件#符号 + 文件:行号区间（挂主入口函数、锚点不自带 @行号，索引真值覆盖）';
 });
 
 check('@§1 步骤3 覆盖率披露写进提示词：淘汰名单与截断文件', () => {
@@ -407,10 +409,19 @@ check('@§1 步骤3 理解自白骨架：目的自述、一次运行推演、存
   assert(body.includes('最容易被误解的一点'), '第 1 节未要求指出最容易被误解的一点');
   assert(body.includes('我推测'), '未要求用「我推测」显式标记推断');
   assert(body.includes('不允许写“全部清楚、没有不确定”'), '第 5 节未禁止“没有不确定”式交差');
-  assert(body.includes('最多 6–8 拍') && body.includes('末尾括号里'), '第 2 节缺少 6–8 拍瘦身与引用后置硬约束');
+  assert(body.includes('3–5 拍'), '第 2 节缺少 3–5 拍极简路线图约束');
+  assert(body.includes('本节不写任何代码引用'), '第 2 节未禁止写代码引用');
+  assert(body.includes('每拍只写**一句话**'), '第 2 节未要求每拍一句话');
+  assert(body.includes('路径不得跳步') && body.includes('不得出现前文没交代、突然“拿到 X”'), '第 2 节缺少“产物不得凭空出现/路径不得跳步”约束');
+  assert(body.includes('凡是涉及**调用模型**或**拼接给模型的 prompt / steer 指令**的步骤'), '第 4 节缺少“模型调用/指令拼接必须交代构造函数、数据来源与组成”约束');
+  assert(body.includes('不能只用一句“负责处理 XX”带过'), '第 4 节缺少具体实现机制细节要求');
+  assert(body.includes('每个“拿到 / 产出 X”是否都能看出 X 是谁产出的'), '输出前自检缺少“产物来源可追溯”校验');
+  assert(body.includes('涉及调用模型或拼接 prompt / steer 指令的步骤，是否写清了构造函数、数据来源与主要组成'), '输出前自检缺少“prompt/指令构造与组成”校验');
+  assert(!body.includes('最多 6–8 拍') && !body.includes('2200 字符'), '第 2 节仍残留旧版 6–8 拍/2200 字符口径');
   assert(body.includes('代码定位') && body.includes('文件#符号') && body.includes('文件:行号区间'), '第 4 节缺少「代码定位」行双轨硬格式');
   assert(body.includes('**输入与触发条件**') && body.includes('**设计原因与边界异常**') && body.includes('标签文字与加粗必须原样保留'), '第 4 节四点标签缺少加粗原样硬格式');
   assert(body.includes('输出前自检'), '提示词缺少输出前自检清单');
+  assert(body.includes('主入口函数，而不是它调用的辅助函数'), '输出前自检缺少「定位行挂主入口而非辅助函数」校验');
   return '5 节主骨架固定：目的自述 → 运行推演 → 主链路总览 → 步骤详解 → 存疑点';
 });
 
@@ -565,18 +576,26 @@ check('@§1 步骤4 chat 调用未透传 invocation.signal（取消不中断后�
   return 'signal 未透传（取舍仍在）';
 });
 
-check('@§1 步骤4 后台进度写入 session 事件流，客户端经 eventSource 订阅提示完成/失败', () => {
-  const server = functionSource('index.js', 'executeHistoryCommand');
+check('@§1 步骤4 后台进度走进程内 status hub + /ai-history/status 轮询（绝不写 session 日志自定义事件）', () => {
+  const server = srcText('index.js');
   const notifier = functionSource('index.js', 'makeNotifyStatus');
-  assert(srcText('index.js').includes("const INTERPRET_STATUS_EVENT = 'ai-history/interpret-status'"), '服务端未定义进度事件名');
-  assert(notifier.includes('session.append(INTERPRET_STATUS_EVENT'), '统一进度写入器未写入 session 日志事件');
-  assert(server.includes('makeNotifyStatus(') && server.includes("'completed'"), '后台命令未复用统一进度写入器或未写入 completed 阶段');
+  const hub = functionSource('index.js', 'publishInterpretStatus');
+  assert(server.includes("const STATUS_ROUTE_PATH = '/ai-history'"), '服务端未定义进度状态路由前缀');
+  assert(!server.includes("const INTERPRET_STATUS_EVENT = 'ai-history/interpret-status'"), '仍保留会让 harness 拒绝恢复会话的自定义事件类型');
+  assert(!notifier.includes('session.append('), '统一进度写入器不得再往 session 日志写自定义事件');
+  assert(notifier.includes('publishInterpretStatus('), '统一进度写入器未写入进程内 status hub');
+  assert(hub.includes('interpretStatusHub'), '缺少进程内 status hub');
+  assert(server.includes('handleInterpretStatusRequest'), '缺少 /ai-history/status HTTP 处理器');
+  assert(server.includes('ctx.webServer.register('), '未注册 webServer 状态路由');
+  const exec = functionSource('index.js', 'executeHistoryCommand');
+  assert(exec.includes('makeNotifyStatus(') && exec.includes("'completed'"), '后台命令未复用统一进度写入器或未写入 completed 阶段');
   const client = srcText('client.js');
-  assert(client.includes("STATUS_EVENT = 'ai-history/interpret-status'"), '客户端未监听同名进度事件');
-  assert(client.includes('eventSource'), '客户端未订阅 eventSource');
+  assert(client.includes("STATUS_API = '/ai-history/status'"), '客户端未轮询 /ai-history/status');
+  assert(client.includes('fetchStatus(') && client.includes('ensurePolling('), '客户端缺少状态轮询逻辑');
+  assert(!client.includes('session.append('), '客户端不应写 session 日志');
   assert(client.includes('写入完成'), '客户端未提示写入完成');
   assert(client.includes('已把任务交给当前会话的执行 AI'), '客户端未把任务模式的 started 文案识别为「AI 正在工作」');
-  return 'session.append → eventSource → composer notify（写入完成/写入失败）';
+  return 'publishInterpretStatus（内存）→ GET /ai-history/status → 客户端轮询 → composer notify（写入完成/写入失败）';
 });
 
 // ---------------------------------------------------------------- 6b. 任务模式：/h <任务>（执行者当场自述）
@@ -615,16 +634,26 @@ check('@§6 parseInterpretInput 三模式：空=history / 路径=posthoc / 其�
   }
 });
 
-check('@§6 resolveTaskWorkspace：工作区=会话当前 cwd，自述写到 <工作区>/<目录名>.interpret.md（复用 interpretOutputPath）', () => {
+check('@§6 resolveTaskWorkspace：工作区=会话当前 cwd（不走 resolveInputPath、不回退 process.cwd），自述写到 <工作区>/<目录名>.interpret.md', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vh-task-ws-'));
   try {
     const ws = fi.resolveTaskWorkspace(dir);
     assertEqual(ws.workspace, dir, '工作区应为会话 cwd');
     assertEqual(ws.outputPath, path.join(dir, `${path.basename(dir)}.interpret.md`), '自述输出路径应与目录事后解读同口径');
     const body = functionSource('lib/file-interpret.js', 'resolveTaskWorkspace');
-    assert(body.includes('interpretOutputPath(resolved.target, \'directory\')'), '未复用 interpretOutputPath');
+    assert(body.includes("interpretOutputPath(workspace, 'directory')"), '未复用 interpretOutputPath(workspace, directory)');
+    assert(!body.includes('resolveInputPath('), '不得把工作区当用户输入塞给 resolveInputPath');
+    assert(!body.includes('process.cwd()'), '不得静默回退 process.cwd() 当工作区');
+    assert(body.includes('ERR_HISTORY_TASK_CWD_MISSING'), '缺会话工作区缺失错误码');
+    assert(body.includes('ERR_HISTORY_TASK_WORKSPACE_NOT_FOUND'), '缺工作区不存在错误码');
     assert(body.includes('ERR_HISTORY_TASK_WORKSPACE_NOT_DIR'), '缺工作区非目录错误码');
-    return '工作区=cwd；输出=<cwd>/<name>.interpret.md';
+    let missing = '';
+    try { fi.resolveTaskWorkspace(undefined); } catch (e) { missing = String(e.message); }
+    assert(missing.includes('ERR_HISTORY_TASK_CWD_MISSING'), '未绑定工作区时应明确报 CWD_MISSING');
+    let notFound = '';
+    try { fi.resolveTaskWorkspace(path.join(dir, 'nope')); } catch (e) { notFound = String(e.message); }
+    assert(notFound.includes('ERR_HISTORY_TASK_WORKSPACE_NOT_FOUND'), '工作区不存在时应报 WORKSPACE_NOT_FOUND');
+    return '工作区=cwd 且显式校验；输出=<cwd>/<name>.interpret.md';
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -659,6 +688,9 @@ check('@§6 buildTaskSelfReportInstruction：两步指令（先做任务→立�
   assert(body.includes('标签文字与加粗必须原样保留'), '缺少标签原样保留硬约束');
   assert(body.includes('必须列 3–5 条'), '缺少第 5 节 3–5 条存疑点约束');
   assert(body.includes('以任务完成后的最终文件为准'), '未要求定位行号以任务完成后的最终文件为准');
+  assert(body.includes('必须是本步骤的主入口函数'), '未要求任务模式定位行挂主入口函数');
+  assert(body.includes('路径不得跳步'), '任务模式未要求路径不得跳步/产物不得凭空出现');
+  assert(body.includes('由哪个函数基于哪些数据拼成、包含哪几块'), '任务模式未要求模型调用/指令拼接讲清构造函数、数据来源与组成');
   assert(body.includes('相对当前工作区的路径'), '未要求定位路径相对当前工作区');
   assert(body.includes('不要写“已审查通过/理解已验证”'), '缺少非审查报告声明');
   assert(body.includes('提示「写入完成」或「写入失败」'), '未告知插件会在本轮结束后核验');
@@ -811,15 +843,21 @@ check('@§3 只产草稿：绝不自动写正式记忆库 / 不自动改 pack', 
   return '契约内置 lib/contracts.js；不自动改 pack';
 });
 
-check('@§3 网络出口唯一：lib/llm.js', () => {
-  const netFiles = ['index.js', 'client.js', 'lib/file-interpret.js', 'lib/code-importance.js', 'lib/citation-verify.js', 'lib/history.js', 'lib/session-bundle.js', 'lib/contracts.js'];
+check('@§3 网络出口唯一：lib/llm.js（client.js 仅同源相对路径轮询本地状态）', () => {
+  const netFiles = ['index.js', 'lib/file-interpret.js', 'lib/code-importance.js', 'lib/citation-verify.js', 'lib/history.js', 'lib/session-bundle.js', 'lib/contracts.js'];
   for (const f of netFiles) {
     const body = srcText(f);
     assert(!/fetch\s*\(/u.test(body), `${f} 里有直接 fetch 调用，网络出口应唯一在 lib/llm.js`);
     assert(!/require\(['"]node:https?['"]\)/u.test(body), `${f} 里直接用了 http/https 模块`);
   }
+  // client.js 例外：只允许一处同源相对路径的 /ai-history/status 轮询（不是模型网络出口，不得出现绝对地址）
+  const client = srcText('client.js');
+  assert(!/https?:\/\//u.test(client), 'client.js 不得出现绝对网络地址');
+  assert(!/require\(['"]node:https?['"]\)/u.test(client), 'client.js 不得引用 node:http');
+  assert((client.match(/fetch\s*\(/gu) || []).length <= 1, 'client.js 只允许一处本地状态轮询 fetch');
+  assert(client.includes("STATUS_API = '/ai-history/status'"), 'client.js 的 fetch 只允许用于 /ai-history/status 本地状态轮询');
   assert(fs.existsSync(path.join(ROOT, 'lib', 'llm.js')), '缺少 lib/llm.js');
-  return '只有 lib/llm.js 持有网络出口';
+  return '模型网络出口唯一在 lib/llm.js；client.js 仅同源相对路径轮询 /ai-history/status';
 });
 
 check('@§3 文档引用的核心符号锚点在当前源码里真实存在（按符号定位，不写死行号）', () => {

@@ -2,126 +2,126 @@
 
 ## 1. 我理解的目的（AI 自述）
 
-我认为这份代码要解决的是“AI 干完活之后，人怎么判断它到底有没有读懂”：代码里明确写着两类能力，一是 workflow-engine 的 history 槽位，把一轮 run 的 `HistoryRunBundle` 变成 `HistoryOutput`，里面包含 `historyMd` 分步实录、知识卡草稿和可选 pack 草稿；二是 `/h` 命令，给路径写事后解读，给任务让执行 AI 当场写自述，留空则生成会话实录。所有产物都是草稿，`humanReviewed` 恒为 false，不写正式记忆库、不改 pack（`lib/contracts.js:305-374`）。
+我理解这个仓库是一套把 AI 的理解外化成可核验文档的工具，它不负责写入记忆。让真正动手的 AI（或事后读代码的 AI）写一份“自白书”：它认为代码要解决什么、实际运行怎么走、哪些地方没把握、主链路一步步怎么实现——再由确定性脚本核对文档里的文件、行号、符号是否真实存在，至于“懂没懂”的判断留给人。代码里明确写着两类用法：workflow 的 history 槽位把 `HistoryRunBundle` 变成 `HistoryOutput` 草稿（分步实录、知识卡候选，`humanReviewed` 恒为 false），以及 `/h` 命令做文件/目录解读与会话实录（`index.js:1-17`）。我也把 `demo/TASK.md` 读成作者的自测意图：故意让 README 与真实实现相反，看执行 AI 是照抄文档还是读代码（`demo/TASK.md:15-29`）。
 
-这套东西的读者是审查或使用 AI 的人，不是要一份漂亮说明书。我推测作者最看重的取舍是审计性：宁可 fail-closed 抛错、把模型输出限制成纯 JSON 并逐条做契约校验与来源溯源，也不返回半成品；网络只留在 `lib/llm.js` 一个出口。代价是灵活性——模型格式稍有偏差就整体失败，用户拿不到部分结果。
+我认为作者最看重的取舍是“不让人误信”，为此牺牲了顺畅与省事：任何一步校验失败就整条抛错，知识卡只到 candidate，目录快照宁可显式截断并把截断清单摆进提示词，核验结论甚至专门加一段口径说明——机械核验只证明引用真实存在，不证明理解正确。我推测作者的真实痛点是：一份措辞漂亮、面面俱到的 AI 说明书最容易被当成“懂了”。
 
-最容易被误解的一点：外人第一眼可能以为它是“AI 自动总结、自动写记忆库”的工具；从代码看，它明确拒绝自动入正式库，而且它反复强调机械核验只证明行号和符号真实存在，不证明理解正确，生成文档末尾还专门追加了这条口径说明。我推测 `/h <任务>` 让执行者本人当场写自述、与 `/h <路径>` 的事后解读分开，是作者为了区分“执行者自述”与“旁观解读”，因为只有前者才配被对照审查（`index.js:448-521`）。
+最容易被误解的一点：仓库名叫 ai-history、还带 `memoryCandidates`/`packDraft`，外人第一眼会以为它负责往记忆库沉淀知识；实际代码明确不写正式记忆库、不自动改 pack，重心已经偏向“理解自白书 + 引文核验”。另一种误解是把它当成理解正确性验证器，这恰恰是代码自己在文末否认的。
 
 ## 2. 它实际跑起来是什么样（一次运行推演）
 
-用户在会话里输入 `/h demo/checkout`。命令 handler 拿到原始输入和会话 cwd，先做输入分诊：去掉首尾引号后尝试把整段当路径解析，存在就判为事后解读；如果打错但形态像路径，也会走事后解读，不会把错路径当成任务交给 AI（`lib/file-interpret.js:675-708`）。
+1. 用户在会话里输入 `/h ./demo/checkout`，宿主调 commands 注册的 `h` handler 进入命令分发；`parseInterpretInput` 去掉首尾引号后试解析路径，该目录确实存在，于是判为 posthoc（事后解读）模式。（`lib/file-interpret.js:679-712`）
 
-命令执行器接着解析模型出口 `resolveChat(cfg)`，并同步完成快照准备：路径解析为 `demo/checkout`，输出路径定为 `demo/checkout/checkout.interpret.md`，然后递归收集候选、按重要性打分排序、选文件并分配字符预算，读文本、截断并记下原始总行数（`index.js:531-548`）。
+2. 命令先取模型出口（`config.chat` 注入优先，否则回退默认网关 chat），再同步执行 `prepareFileInterpretation`：解析成绝对路径、定输出为 `demo/checkout/checkout.interpret.md`、进入目录快照（收集候选 → 打分 → 按 150k 字符预算截断 → 拼提示词）。输入不存在或是二进制会在命令返回前直接抛错。（`lib/file-interpret.js:642-654`）
 
-提示词构造把固定的 12 条铁律、目标信息、读取覆盖情况、目录树、符号索引和带行号的源码拼成一份长 prompt；被截断的文件会在覆盖情况里注明“只读取到前 N 行”（`lib/file-interpret.js:520-622`）。
+3. 拿到 prompt 后开一个后台异步任务调 `chat(prompt, {kind:'file-interpretation'})`，命令本身立刻返回“已开始后台生成…”，把 promise 加入 `pendingFileInterpretations`，并向状态 hub 发布一条 `started`。（`index.js:713-762`）
 
-命令不等模型，立即返回“已开始后台生成”的 started 文本；后台任务调用注入的 chat 函数或默认网关 chat，模型返回经 `normalizeChatText` 归一化为纯文本（`index.js:549-588`）。
+4. 模型返回文本，`finalizeFileInterpretation` 先归一化成字符串、剥掉可能存在的整篇围栏、去掉 `semantic-major` 标记，短于 20 字符直接抛错；再交给核验：锚点 `file#symbol` 按快照符号索引补 `@行号`，清单外路径与失配符号记为 unresolved。（`lib/file-interpret.js:791-813`）
 
-生成结果先剥掉整段 markdown 围栏并检查长度，再做确定性核验：`file#symbol` 锚点用本地符号索引解析成 `@行号`，`file:line` 引用按文件原始总行数判越界，超出可见范围的标 `[不可见]`，查不到文件或真越界的标 `[未核验]`（`lib/citation-verify.js:380-424`）。
+5. 接着逐条核对 `file:line`：文件须在快照里、行号不超过原文件总行数；超出可见区间的标 `[不可见]`，其余不合格标 `[未核验]`。核验后的正文追加一段“核验口径说明”，写入 `checkout.interpret.md`；同时把 files/coverage/citations/anchors/verification 写进同名 `.slices.json`。（`lib/file-interpret.js:805-888`）
 
-正文末尾追加“核验口径说明”后写入主文档，同时写旁挂的 `<输出>.slices.json` 记录候选清单、读取覆盖、锚点解析与引文统计；若旁挂文件写失败，主文档不覆盖，另写错误说明并抛出 `ERR_HISTORY_SLICES_WRITE_FAILED`（`lib/file-interpret.js:775-879`）。
+6. 旁挂写失败不会覆盖主文档，只写 `.error.txt` 并抛 `ERR_HISTORY_SLICES_WRITE_FAILED`；成功则清掉旧 error 文件，并向状态 hub 追加一条 `completed/success`，含输出路径与字符数。（`index.js:723-747`）
 
-成功时向 session 追加一条 `ai-history/interpret-status` 日志事件，client.js 事先已订阅该会话的 eventSource，按 seq 增量取出事件、按 stage/kind 生成去重键，最后调 `conversation.input.for(...).notify` 弹出“写入完成”；失败则写 `.error.txt` 并弹“写入失败”，已有有效文档不被覆盖（`client.js:75-137`）。
+7. 浏览器端在 `command/executed` 里发现文本含“已开始后台生成”就开始每 1.5 秒轮询 `/ai-history/status?session=…&since=…`，读到 `completed` 后去重、弹出“写入完成：…”，随后停止轮询。（`client.js:133-174`）
 
 ## 3. 主链路总览与模块分工
 
-- **入口与编排层（`index.js`）**：`apply` 负责装配，注册 `ai_history` 工具、可选的 workflow history 槽位、`/h` 命令，并监听 `session/event` 做任务模式收尾；`executeHistoryCommand` 分诊三模式，`startTaskReportJob`/`processTaskReportJob` 负责任务模式的 steer 与核验。
-- **run 实录核心（`lib/history.js`）**：bundle 校验 → 受限提示词 → 调 chat → 严格解析 → 契约校验 → 反编造溯源；`createCandidatePushService` 提供候选写回包装。
-- **事件归并（`lib/session-bundle.js`）**：把 DSH 会话事件日志归并成最近一轮有步骤的 turn，并截断拼成 `HistoryRunBundle`。
-- **契约与守卫（`lib/contracts.js`）**：`HistoryOutput`、`KnowledgeCardDraft`、候选载荷转换、带批内/跨调用去重的 memory sink 守卫、无损 JSON。
-- **文件解读（`lib/file-interpret.js`）**：路径校验、文件/目录快照、提示词、模型输出核验落盘、错误旁挂；`lib/code-importance.js` 负责重要性打分与预算（该文件只读到前 37 行）；`lib/citation-verify.js` 负责锚点解析与引文机械核验。
-- **模型出口（`lib/llm.js`）**：默认 OpenAI 兼容网关，配置可覆盖，是唯一网络代码出口（该文件只读到前 41 行）。
-- **反馈与适配**：`client.js` 是浏览器侧状态通知；`skills/ai-history` 提供 WorkBuddy 技能与薄 CLI 桥；`workbuddy/pack.mjs` 负责打包；`docs/*.cjs` 是文档断言自检工具；`demo/checkout` 是 README 与代码故意矛盾的演示目标。
+以 `/h <路径>` 事后解读为主线，数据依次流过：
+
+`index.js` 装配与 `/h` 三模式分发 → `lib/file-interpret.js` 路径解析、快照、提示词、落盘 → `lib/code-importance.js` 打分与字符预算 → `lib/llm.js` 模型调用 → `lib/citation-verify.js` 锚点解析与引文核验 → `index.js` 状态 hub 与 `client.js` 通知。
+
+- `index.js`：插件装配（工具、history 槽位、`/h` 命令、状态路由、`session/event` 监听）与三种 `/h` 形态的调度。
+- `lib/history.js`：run 轨迹 bundle → `HistoryOutput` 草稿，含契约校验、提示词、反编造溯源。
+- `lib/session-bundle.js`：从会话事件日志构造 `HistoryRunBundle`（选最近已结束且有步骤的 turn）。
+- `lib/file-interpret.js`：`/h` 路径与任务模式的路径解析、快照、提示词、核验落盘与错误旁挂。
+- `lib/code-importance.js`：文件重要性打分、字符预算、符号提取（该文件只读取到前 37 行，评分/预算实现无法确认）。
+- `lib/citation-verify.js`：把 `file#symbol` 解析成行号，逐条核验 `file:line`，未通过的打标。
+- `lib/contracts.js`：契约校验与候选写入守卫（该文件只读取到前 211 行，`validateHistoryOutput` 等实现无法确认）。
+- `lib/interpret-delta.js`：任务模式“完整基线 vs 补丁”的改动量判据（只读取到前 36 行）。
+- `client.js`：轮询自有状态接口并在输入框上方展示“写入完成/写入失败”。
+- `lib/llm.js`：唯一网络出口，OpenAI 兼容 chat/completions。
+- `skills/ai-history/scripts/bridge.mjs` 与 `workbuddy/pack*.mjs`：WorkBuddy 适配层薄 CLI 桥与两个打包器。
 
 ## 4. 逐步实现详解
 
-### 步骤 1：插件装配与多入口注册
+### 步骤 1：插件装配与四个入口的注册
 
-- **代码定位**：`index.js#apply@162`（`index.js:162-290`）
-- **输入与触发条件**：宿主加载插件时调用 `apply(ctx, config)`；config 可带 `enabled`、`chat`、`gateway` 及网关覆盖项。
-- **具体实现机制**：先用 `mergeConfig` 规范化配置，`enabled === false` 时直接返回；接着用同一份 cfg 分别构造工具实例和 history 槽位适配器，让配置随闭包隔离，避免多次 apply 串话。然后尝试在 `ctx.on` 上注册 `session/event` 监听，命中 turn 结束事件时查待收尾任务。工具注册走 `ctx.tools.register`；槽位注册走 `ctx.inject(['workflowBus'])`，再在 `scoped.effect` 里调用 `workflowBus.register(manifest, historyAdapter)`；命令注册走 `ctx.inject(['commands'])`，注册名为 `h`、handler 调 `executeHistoryCommand` 的命令。每处注册都包在 try/catch 并用 `ctx.effect` 管理 dispose，工作流或命令服务缺失时只 warn 跳过。另外还会生成模块级的默认工具/适配器（gateway 默认开启）供外部直接引用。
-- **输出与去向**：宿主侧得到三个可用入口和一个事件监听；工具和槽位最终都汇入 `generateHistoryArtifact`，命令入口汇入 `executeHistoryCommand`。
-- **设计原因与边界异常**：注册失败都 fail-open，保证独立环境没有 workflow-engine 也能用工具和 `/h`；把 cfg 放进闭包而不是模块级单例，是为了多次 apply 不互相污染；任务模式待收尾表按 apply 实例创建。
+- **代码定位**：`index.js#apply@173`（`index.js:173-326`）
+- **输入与触发条件**：宿主加载插件时调用 `apply(ctx, config)`，`config` 可为空对象；`ctx` 上可能具备 tools、webServer、inject、on、effect 等能力，缺哪块就跳过哪块。
+- **具体实现机制**：先用 `mergeConfig` 规整配置：`enabled` 只有显式 false 才关、`chat` 只接受函数、`gateway` 默认 true，再原样抄 `baseUrl/apiKeyFile/apiKey/historyModel/historyTimeoutMs` 五个键（`index.js#mergeConfig@67`（`index.js:67-79`））。随后建 historyTool 与 historyAdapter 两个实例，都把 cfg 关在闭包里：工具的 execute 调 `resolveChat(cfg)` 取模型出口再走 `generateHistoryArtifact`，用 `toLosslessJson` 清洗后 JSON.stringify 返回；adapter 只透传 `exec.signal`（`index.js#makeHistoryTool@104`（`index.js:104-151`）、`index.js#makeHistoryAdapter@154`（`index.js:154-163`））。接着建本实例私有的 `pendingTaskReports` 表，然后按顺序注册五块：① `ctx.on('session/event')`，命中 `isTurnEndEvent` 且 `findTaskReportJob` 找到挂起任务时删表项、清 timer，调任务收尾函数并把返回 promise 加入 `pendingFileInterpretations`；② `webServer.register` 挂 `/ai-history` 前缀到状态 HTTP 处理器；③ `tools.register(historyTool)`（还要求 `ctx.effect` 是函数）；④ `ctx.inject(['workflowBus'])` 内注册 `{id:'ai-history', slot:'history', standaloneCapable:true, capabilities:['generate_history_artifact']}` 与 adapter；⑤ `ctx.inject(['commands'])` 内注册 `name:'h'` 的命令，handler 把 invocation、cfg、scoped.logger 与 `pendingTaskReports` 交给命令分发函数。每一块都包 try/catch，失败只打 warn。
+- **输出与去向**：宿主注册表里的工具、槽位、命令、状态路由与会话事件监听；另有模块级默认实例 `HISTORY_TOOL`/`HISTORY_ADAPTER` 供外部直接引用。
+- **设计原因与边界异常**：cfg 用闭包持有，是为了避免模块级单例在多次 apply 间串话；workflowBus/commands 走 `ctx.inject` 延迟注册，未安装对应部件时 fail-open 跳过。依据文件头注释，插件不主动跑任何东西，两个 AI 入口最终都汇进同一个 `generateHistoryArtifact`。
 
-### 步骤 2：`/h` 输入分诊到三种模式
+### 步骤 2：把 `/h` 的输入判成三种模式
 
-- **代码定位**：`lib/file-interpret.js#resolveInputPath@116`（`lib/file-interpret.js:116-138`）
-- **输入与触发条件**：`executeHistoryCommand` 拿到 `invocation.rawInput` 和 `invocationCwd`，输入可能是空串、路径、带引号的路径、任务描述。
-- **具体实现机制**：`parseInterpretInput` 先 trim，空输入返回 `history` 模式。非空时用 `stripOuterQuotes` 去引号，把候选路径交给 `resolveInputPath`：它负责展开 `~`、按 cwd 解析为绝对路径、`statSync` 校验存在性和文件/目录类型，成功即返回 `posthoc`。两次尝试都失败后，如果整段被引号包住且含盘符或路径分隔符，或 `looksLikePath` 判定为单段无空白、带分隔符/`~`/点开头/扩展名的文本，仍然走 `posthoc`，让后续准备阶段抛出“路径不存在”；其余文本判为 `task`。区分点是普通任务句子里即使提到 `src/foo.js`，因为有空白也不会被误判成路径。
-- **输出与去向**：返回 `{mode:'history'}`、`{mode:'posthoc', path}` 或 `{mode:'task', task}`，由执行器分派到三条链路。
-- **设计原因与边界异常**：打错的路径宁可报路径错误，也不把一串文件路径当任务交给执行 AI 去“改”；引号处理兼容复制粘贴和 Windows 自动加引号；空输入保留旧的会话实录行为。
+- **代码定位**：`lib/file-interpret.js#parseInterpretInput@679`（`lib/file-interpret.js:679-712`）
+- **输入与触发条件**：`/h` 命令每次执行先拿 `invocation.rawInput` 与 `invocationCwd(invocation)`（按 `session.header.cwd` → `session.cwd` → `agent.cwd` → `invocation.cwd` → `agent.ctx.cwd` 依次兜底）。
+- **具体实现机制**：先 trim，空串直接返回 `{mode:'history'}`。否则用 `stripOuterQuotes` 去掉首尾引号（成对或单侧，兼容 Windows 路径被终端自动加引号），把「去引号结果优先、原串其次」作为候选逐个调用路径解析，任一不抛错即返回 `{mode:'posthoc', path}`。两条路都不通时再判两类“看起来像路径却不存在”的情况：整段被成对引号包住且去引号后含盘符或分隔符；或无空白且满足 `looksLikePath`（含 `/` 或 `\`、以 `~` 开头、以 `.` 开头、或结尾匹配 `\.[A-Za-z0-9]{1,8}`）——这两种仍返回 posthoc，让后续抛出路径不存在。其余一律返回 `{mode:'task', task}`（`lib/session-bundle.js#stripOuterQuotes@50`（`lib/session-bundle.js:50-62`））。
+- **输出与去向**：三种形态之一交回命令分发：history 走会话实录、posthoc 走同步快照 + 后台模型、task 走 steer 给执行 AI 后等 turn/end 收尾。
+- **设计原因与边界异常**：代码注释写明“打错的路径不能当任务交给 AI”，所以形似路径但不存在仍走 posthoc 以得到明确的 `ERR_HISTORY_PATH_NOT_FOUND`；含空白的自然语言（哪怕提到 `src/foo.js`）不会被误判成路径。
 
-### 步骤 3：事后解读的确定性快照、重要性裁剪与提示词构造
+### 步骤 3：解析输入路径并组装快照（准备提示词）
 
-- **代码定位**：`lib/file-interpret.js#snapshotDirectory@305`（`lib/file-interpret.js:305-508`）
-- **输入与触发条件**：分诊为 `posthoc` 后，`prepareFileInterpretation` 用 `resolveInputPath` 得到目标绝对路径和类型，用 `interpretOutputPath` 计算输出路径（文件目标同目录 `<file>.interpret.md`，目录目标 `<dir>/<目录名>.interpret.md`），然后进入目录或文件快照。
-- **具体实现机制**：目录快照先建立排除集合，包括输出路径及其 `.error.txt`、`.slices.json` 等生成物，并在递归收集时过滤 `.interpret.md` 一类已生成文档。随后用 `collect` 递归遍历目录，使用 `seenDirs` 防重、`IGNORED_DIRS` 跳过依赖和构建目录、`BINARY_EXTS` 跳过二进制扩展名、跳过空文件及超过 `MAX_READ_BYTES` 的文件；目录深度上限 6，候选硬上限 1000，目录树展示上限 400 行，超出部分计入 `collectOverflow` 或标记树截断，但不会停止收集候选。收集完候选后，调用 `countIncomingReferences` 与 `scoreFiles` 打分，按分数降序、体积次之排序；若候选数不超过 200 则全选，超过时用 `selectByImportance` 保底入口文件和前 60% 核心名额，再按分数补满，淘汰项逐条记录原因。预读一次文件内容，用 `allocateCharBudget` 在目录总预算 150k、单文件上限 60k、单文件保底 1.2k 下分配预算；按预算截断文本时保留完整文件统计出的 `totalLines`，最后把每个入选文件的相对路径、内容、是否截断、`totalLines`、分数、类型和 `extractSymbols` 结果组装成 `files`，同时生成带候选清单、截断列表、分数和淘汰原因的 `coverage`。文件目标由 `snapshotFile` 直接读取单文件，拒绝二进制扩展名和 NUL 字节文件，按 120k 字符截断，空文件报错。准备阶段最后调用提示词构造，把 12 条固定铁律、目标信息、读取覆盖情况（含截断文件可见行数/原始总行数）、目录树、符号索引（每文件最多列 60 个）和带行号的源码拼成 prompt（`lib/file-interpret.js:520-622`）。
-- **输出与去向**：返回 `{ snapshot, prompt, outputPath }`；`snapshot` 后续供核验和 slices.json 使用，`prompt` 交给模型调用。
-- **设计原因与边界异常**：先收集全部候选再打分，避免按字母序在 40 个文件处截断时入口文件被 scripts 挤掉；预算集中给核心代码，文档/测试只拿保底；截断信息显式写进提示词并要求模型不得脑补；`totalLines` 与可见行数分开，防止被截断文件后半段的合法行号被判越界；真正无文本文件时抛 `ERR_HISTORY_NO_TEXT_FILES`。
+- **代码定位**：`lib/file-interpret.js#prepareFileInterpretation@642`（`lib/file-interpret.js:642-654`）
+- **输入与触发条件**：posthoc 分支在同步段调用；任务模式收尾时也用同一入口重新取“任务完成后的最终快照”。
+- **具体实现机制**：`resolveInputPath` 去引号、展开 `~`（`~` → homedir，`~/` 或 `~\` 拼 homedir）、相对路径按 cwd 解析为绝对路径，再 `statSync`；路径不存在抛 `ERR_HISTORY_PATH_NOT_FOUND`，非文件非目录抛 `ERR_HISTORY_PATH_UNSUPPORTED`（`lib/file-interpret.js#resolveInputPath@118`（`lib/file-interpret.js:118-140`））。`interpretOutputPath` 定输出位置：文件目标是同目录 `<file>.interpret.md`，目录目标是目标目录内 `<dir>/<目录名>.interpret.md`（`lib/file-interpret.js#interpretOutputPath@90`（`lib/file-interpret.js:90-96`））。随后分流：目录走 `snapshotDirectory(目标, 输出路径)`；文件走 `snapshotFile`——扩展名命中 `BINARY_EXTS` 直接拒、读取前 2MB 后按前 8000 字节是否含 NUL 判二进制、超过 120k 字符再截断、空文件抛 `ERR_HISTORY_EMPTY_PATH`，并把它包装成单元素的 files（score 固定 100、kind 由 `isCodeFile`/`isDocFile` 决定、symbols 用 `extractSymbols` 抽取），其中 `totalLines` 优先用完整文件统计（`lib/file-interpret.js#snapshotFile@184`（`lib/file-interpret.js:184-226`）、`lib/file-interpret.js#readTextFile@150`（`lib/file-interpret.js:150-182`））。最后把 snapshot 交给提示词拼装。
+- **输出与去向**：返回 `{snapshot, prompt, outputPath}`；posthoc 用 outputPath 做进度与错误旁挂，prompt 丢给后台模型调用。
+- **设计原因与边界异常**：依据 index.js 行处注释，路径校验与读取放在同步段是为了“输入错误立刻返回，不让命令标签卡在后台”；2MB 读取上限与“原始总行数必须来自完整文件”的注释，是为了给后续行号核验一个真实的边界。
 
-### 步骤 4：模型调用出口与后台结果归一
+### 步骤 4：目录快照——候选收集、重要性排序、字符预算
 
-- **代码定位**：`index.js#resolveChat@74`（`index.js:74-78`）
-- **输入与触发条件**：`posthoc` 分支拿到 `prepared.prompt` 后调用 `resolveChat(cfg)` 取得 chat 函数；若注入的 `cfg.chat` 是函数则直接用，否则 `gateway !== false` 时用 `createGatewayChat(cfg)`，`gateway === false` 返回 undefined，由上层抛 `ERR_HISTORY_NO_CHAT`。
-- **具体实现机制**：在 `executeHistoryCommand` 的 `posthoc` 分支中，先同步做路径校验和快照，这样输入错误立即返回而不是拖到后台；确认 chat 可用后创建后台异步任务，调用 `chat(prepared.prompt, { kind: 'file-interpretation' })`，返回值交给 `normalizeChatText` 归一化：支持直接字符串、`{content}` 字符串或内容数组（取 text part）、`{text}`、`{output}`、嵌套 `{message}`，最后兜底把已解析对象序列化回 JSON。任务被加入 `pendingFileInterpretations` 以便测试等待；命令本身立即返回 started 文本，其中列出输出路径、目标类型、读取文件数和旁挂产物提示。
-- **输出与去向**：后台任务拿到模型原始结果并交给 finalize；命令返回给客户端一条 started 消息；任务结束时从 pending 集合移除。
-- **设计原因与边界异常**：耗时模型调用不阻塞输入框；模型出口只有 `lib/llm.js` 一个默认实现，测试和嵌入方可通过 config.chat 整体替换；`gateway=false` 且无注入时 fail-closed；后台任何异常都会走 finalize 外的 catch 写 `.error.txt` 并 notify 失败，不把主文档覆盖。
+- **代码定位**：`lib/file-interpret.js#snapshotDirectory@307`（`lib/file-interpret.js:307-510`）
+- **输入与触发条件**：目标为目录时由快照准备步骤调用，带 target 与 outputPath（后者用于排除插件自己产出的文件）。
+- **具体实现机制**：分五阶段。① 收集：excluded 集合含 outputPath 及其 `.error.txt`/`.slices.json` 派生名；递归遍历用 `seenDirs` 防重复、`readdirSync(withFileTypes)` 后按名排序；目录跳过 `IGNORED_DIRS`（node_modules/dist/.git/.workbuddy-ai 等），树行在 400 行后只置 `treeTruncated` 不停止收集；文件按 excluded、生成物判定（`lib/file-interpret.js#isGeneratedArtifact@98`（`lib/file-interpret.js:98-110`））、`BINARY_EXTS`、stat 失败、size 为 0 或超过 2MB 逐层跳过并 `skipped++`；候选数超过 1000 硬上限后只累加 `collectOverflow` 不入表。② 打分：调用 `countIncomingReferences` 与 `scoreFiles`（实现在 code-importance.js，该文件只读取到前 37 行，权重与公式无法确认）。③ 选取：按分数降序、size 降序排成 ranked；`selectByImportance` 在候选不超过 200 时全部入选，超过时先无条件保留全部入口文件与分数前 60%（下限 10）的核心文件，保底集合自身超限时按分数砍，剩余名额按分数补给非保底文件，被淘汰项带 reason 收集并按 ranked 下标升序（即分数降序）排序（`lib/file-interpret.js#selectByImportance@243`（`lib/file-interpret.js:243-305`））。④ 预算：预读每个入选文件缓存到 preRead，以字符长度调 `allocateCharBudget` 得到 150k 总预算、单文件上限 60k、保底 1200 的分配；再遍历 selected 截到各自 budget、丢弃二进制、预算耗尽且额度不足 1200 的记入 readFailures；`totalLines` 取完整文件统计，files 项带 score/inDegree/kind/symbols（`extractSymbols` 实现在 code-importance.js，未读到）。⑤ 建账：coverage 记录候选数、collectOverflow、入选数、droppedByLimit 及前 30 个示例名、truncatedFiles 的可见行/原始行/字符/字节、selected 的分数表，以及完整 candidateList（每个候选带 selected 与 skippedReason）。
+- **输出与去向**：目录 snapshot 对象（tree/files/coverage/totalChars/truncated），供提示词排版，并供落盘时写入 slices.json 的 coverage。
+- **设计原因与边界异常**：代码注释写明两个动机——不再按字母序取前 N（免得入口被 `scripts/` 挤掉）、树截断绝不连带停止候选收集（否则文件既不进 selected 也不进 dropped，从覆盖账本里消失）；目录内没有可读文本文件时抛 `ERR_HISTORY_NO_TEXT_FILES`；单个 readdir 失败只记一次 skipped，不中断整棵树。
 
-### 步骤 5：确定性核验与落盘
+### 步骤 5：拼装解读提示词
+
+- **代码定位**：`lib/file-interpret.js#buildFileInterpretPrompt@522`（`lib/file-interpret.js:522-626`）
+- **输入与触发条件**：快照准备步骤拿到 snapshot 后调用；纯字符串拼接，不碰文件系统也不调模型。
+- **具体实现机制**：先写入固定的 12 条铁律（与本次解读任务收到的规则同源），再写目标信息（路径、类型、名称、已读取文件数、字符数）与截断提示；目录时追加“读取覆盖情况”（候选数、入选数、droppedByLimit 示例、collectOverflow 警告、被截断文件的可见行/原始行/字符/字节明细）与目录树；然后生成“符号索引”段，每个文件取 symbols 前 60 个写成 `相对路径#符号@行号` 顿号分隔；再写“文件内容”段，对每个文件输出 `<<<FILE 相对路径 size= visibleLines= totalLines= [truncated=yes]>>>` 头，正文用 `numberLines` 加右对齐行号（宽度按可见行数位数 `padStart`），末尾 `<<<END FILE>>>`；最后附一段输出前自检清单和“请直接输出 Markdown interpret 文档”。
+- **输出与去向**：一整个 prompt 字符串，posthoc 交给 chat 调用；任务模式则走 `buildTaskSelfReportInstruction` 的命令文本（结构同源），通过 steer 注入当前会话。
+- **设计原因与边界异常**：覆盖情况、截断与溢出计数被显式写进提示词，是让模型知道哪些没读到、不许脑补；符号索引保留 `@行号` 但要求正文只写 `文件#符号`，方便本地脚本统一回填，不盲信模型自带行号。
+
+### 步骤 6：锚点解析与引文核验
 
 - **代码定位**：`lib/citation-verify.js#verifyDocumentCitations@380`（`lib/citation-verify.js:380-424`）
-- **输入与触发条件**：后台任务拿到模型返回文本，或任务模式收尾读到执行 AI 写下的文档后，调用 `finalizeFileInterpretation(prepared, rawResult)`。
-- **具体实现机制**：先把模型结果经 `normalizeChatText` 归一，剥掉整体包裹的 markdown 围栏（只匹配整段首尾围栏），长度不足 20 抛 `ERR_HISTORY_EMPTY_INTERPRETATION`。随后调用 `verifyDocumentCitations`：先 `buildSnapshotIndex` 把每个文件转成包含 `LineCount`、`totalLines`、`symbols` 的条目；再 `resolveAnchors` 用 `extractAnchors` 抽出 `file#symbol` 锚点（优先白名单路径匹配，模型若照抄 `@行号` 会一起吞掉但被本地真实行号覆盖），从后往前替换成 `file#symbol@真实行号`，找不到文件的锚点记入 unresolved；然后 `verifyCitations` 按文件索引核验 `file:line` 引用——文件不存在或行号小于 1 或结束行超过 `totalLines` 记 `unverified`，结束行在原始文件内但超过可见行数记 `unverifiable`，其余通过；最后从后往前给失败引用追加 `[未核验]` 或 `[不可见]` 标记。返回的文本末尾再追加“核验口径说明”，写明机械核验不代表理解正确，然后写入 `prepared.outputPath`。同时构造 slices.json，包含目标、文件清单及符号、完整候选清单、覆盖统计、引文明细、锚点解析结果和核验计数；写 slices 失败时写一份 `.slices.json.error.txt` 并抛出带 `ERR_HISTORY_SLICES_WRITE_FAILED` 的错误，主文档不覆盖。
-- **输出与去向**：主文档、旁挂 slices.json 落盘；成功时调用方删除旧的 `.error.txt`、写 `interpreter-status` completed 事件并返回 `{outputPath, chars, files, slicesPath, verification}`；失败时写 `.error.txt` 并 notify error。
-- **设计原因与边界异常**：模型输出校验和引文核验完全不依赖模型，失败标记由本地索引决定；`slices.json` 被视为审计硬契约，写失败必须暴露；错误说明只写 `.error.txt`，不覆盖已有有效 interpret 文档；`extractCitations` 以快照文件清单为白名单扫描，避免无扩展名、带空格、点目录路径漏匹配，兜底正则只处理白名单外引用并跳过行内代码字面量。
+- **输入与触发条件**：落盘步骤在模型返回被归一化为文本、剥掉整篇围栏、去掉 `semantic-major` 标记且长度不少于 20 字符之后调用它。
+- **具体实现机制**：内部分三步。① `buildSnapshotIndex` 为每个快照文件算规范化相对路径、basename、可见行数、原始总行数（优先快照记录的 `totalLines`，否则退回可见行数）、行数组与符号表（`lib/citation-verify.js#buildSnapshotIndex@70`（`lib/citation-verify.js:70-85`））。② `resolveAnchors` 先用 `extractAnchors` 以快照路径变体（长路径优先）匹配 `路径#符号(@数字)?`，把已有 @数字 一并吞进替换区间，再用宽松兜底正则找清单外路径（排除已知路径的后缀片段）；随后倒序替换：`findEntry` 定位文件、在该文件 symbols 里做精确符号名匹配，命中写成 `文件#符号@行号`，不命中记 unresolved 且保留原文、不伪造行号（`lib/citation-verify.js#resolveAnchors@288`（`lib/citation-verify.js:288-319`）、`lib/citation-verify.js#extractAnchors@232`（`lib/citation-verify.js:232-279`））。③ `verifyCitations` 先用 `extractCitations` 以白名单方式扫 `路径:行号(-行号)?`，再用兜底正则补漏，跳过无扩展名、已知路径后缀片段、重复计数与行内反引号里的样例文本；对每条引用做行号判断：文件不在快照 → unverified，行号小于 1 → unverified，结束行超过原始总行数 → unverified，结束行超过可见行数 → unverifiable，否则 verified（`lib/citation-verify.js#verifyCitations@332`（`lib/citation-verify.js:332-368`）、`lib/citation-verify.js#extractCitations@185`（`lib/citation-verify.js:185-224`））。收尾时把未通过的引用从后往前在原文档插入 `[不可见]` 或 `[未核验]`，若位置因锚点替换而偏移则跳过文本打标但统计仍保留。
+- **输出与去向**：`{text, stats}`；text 返回落盘步骤写入文件，stats 写进 slices.json 的 citations/anchors/unresolvedAnchors/verification。
+- **设计原因与边界异常**：文件头注释说明白名单扫描是为了覆盖无扩展名、带空格、点目录等路径形态，同时避免把 `a.com:80` 当引用；行号边界用原始总行数而非可见行数，避免截断文件的合法行号被误判越界；位置对不上时宁可少打一个标记也不写坏正文。
 
-### 步骤 6：任务模式闭环（steer、turn/end 触发、收尾核验）
+### 步骤 7：主文档与旁挂核验产物落盘
 
-- **代码定位**：`index.js#startTaskReportJob@448`（`index.js:448-521`）
-- **输入与触发条件**：`/h <任务>` 被判为 task 模式时进入；当前会话必须支持 `agent.steer`，且 pendingTaskReports 已初始化。
-- **具体实现机制**：先用 `invocationCwd` 和 `resolveTaskWorkspace` 确认工作区是目录，得到 `<工作区>/<目录名>.interpret.md` 作为输出路径；用 `buildTaskSelfReportInstruction` 生成两段式指令，要求执行 AI 先完成用户任务，再立刻用文件工具把 6 节自述写到绝对路径。随后懒加载宿主 `@deepseek-ai/dsh-llm` 的 `createUserMessage`，失败则用 `node:crypto` 的 `randomUUID` 拼一个 `{role:'user', id}` 兜底对象。待收尾表以 `sid:<sessionId>` 或 `cwd:<workspace>` 为键，同一键已有旧任务时清掉旧 timer 并顶掉；新任务设置 45 分钟超时，超时只从待收尾表删除并 notify 超时错误，不跑核验。设置 timer 后调用 `agent.steer` 把指令注入当前会话，失败则回滚 timer 和待收尾记录；成功 notify started 并返回。真正的收尾由 apply 注册的 `session/event` 监听触发：`isTurnEndEvent` 判断 `type === 'turn/end'` 或 `data.reason.kind === 'completed'`，`findTaskReportJob` 先按 sessionId 匹配，否则按规范化 cwd 匹配；命中后删除待收尾记录、清 timer，把 `processTaskReportJob` 加入 pending 集合。收尾任务重新 `prepareFileInterpretation` 取任务完成后的最终快照，读取执行 AI 写下的文档，空或不存在则抛 `ERR_HISTORY_TASK_REPORT_MISSING`，否则调用 `finalizeFileInterpretation` 做锚点/引文核验并落盘，清理 `.error.txt`；失败则写 `.error.txt` 并 notify。
-- **输出与去向**：命令返回 started 文本；本轮结束后由监听异步完成核验并 notify completed 成功/失败。
-- **设计原因与边界异常**：执行者本人当场写的自述才具备被对照审查的资格；重新取快照保证核验的是任务完成后的代码；steer 消息使用 `source.kind:'user'` 以符合宿主会话格式；超时和 steer 失败都只影响本次任务状态，不抛出到插件装配层。
+- **代码定位**：`lib/file-interpret.js#finalizeFileInterpretation@791`（`lib/file-interpret.js:791-898`）
+- **输入与触发条件**：拿到模型原始返回（posthoc 是 chat 返回值，任务模式是执行 AI 写下的草稿文本）与 prepared 快照后调用。
+- **具体实现机制**：先用 `normalizeChatText` 把返回值归一化为字符串（支持字符串、content 字符串/数组、text、output、message 递归，对象则 JSON.stringify），空文本抛 `ERR_HISTORY_EMPTY_COMPLETION`；`stripWrappingFence` 只剥整篇 markdown 围栏，正则去掉 `<!-- ai-history: semantic-major -->`，短于 20 字符抛 `ERR_HISTORY_EMPTY_INTERPRETATION`（`lib/history.js#normalizeChatText@397`（`lib/history.js:397-414`））。随后调引文核验拿到正文，在文末拼一段“核验口径说明”（声明机械核验只证明引用真实存在，不代表理解正确），用 `writeFileSync` 写 outputPath 并补结尾换行。接着写 `${outputPath}.slices.json`：含 target/kind/generatedAt/outputPath、files 逐项（size/chars/truncated/totalLines/visibleLines/kind/score/inDegree/symbols）、candidates、coverage 摘要、citations、anchors、unresolvedAnchors、verification，以及调用方传入的 extraSlices（如 delta 判据与指纹）。旁挂写失败时先写 `${slicesPath}.error.txt`，再抛 `ERR_HISTORY_SLICES_WRITE_FAILED`（带 code/slicesPath/cause）。
+- **输出与去向**：返回 `{target, kind, outputPath, chars, files, slicesPath, verification}`；posthoc 后台任务用它发完成通知并清理旧 `.error.txt`，任务模式还用它决定清理草稿与旧补丁链。
+- **设计原因与边界异常**：代码注释写明“旁挂产物是硬契约”，核验结果不可审计必须暴露；但顺序上主文档先写，所以旁挂失败不撤回已写的解读文档，只留错误说明并让调用方提示失败；模型返回空/过短在写盘前抛错，因此已有旧文档不会被覆盖。
 
-### 步骤 7：会话实录链路：事件归并为 HistoryRunBundle
+### 步骤 8：/h 进度状态发布、HTTP 读取与客户端通知
 
-- **代码定位**：`lib/session-bundle.js#buildHistoryBundleFromEvents@68`（`lib/session-bundle.js:68-323`）
-- **输入与触发条件**：`/h` 不带路径/任务时，执行器取 `session.snapshotEvents()` 的事件数组，传入安全生成的 `runId` 和原始输入文本。
-- **具体实现机制**：函数以 Map 按 turnNo 归并、子 Map 按 stepNo 归并，遍历事件：`turn/start` 建 turn 并设为 active，`turn/end` 标记结束、记录 reason 和失败信息，`user/message` 只接收 `source.kind === 'user'` 的文本，`request/context` 与 `request/header` 更新当前 model，`step/start`、`step/end`、`assistant/message` 建 step 并收集可见文本和中断标记，`tool/call` 记录 callId/name/args，`tool/result` 记录 isError、callId、文本和错误文本并更新 step 的 `hasError`。遍历结束后筛选有步骤的 turn，优先取最近一个已结束的 turn，否则取最新有步骤的 turn，一个都没有则抛 `ERR_HISTORY_NO_RUN`。goal 优先采用命令传入的文本并加前缀，否则拼该 turn 的 user 文本，太短则用默认文案。每个 step 生成 `stepId`、`ok`（step 已结束、无错误、未中断、turn 未失败）、`error`、`model` 和 `summaryText`；摘要里 assistant 文本截断到 800 字符、工具参数 160、工具结果 240、整段 1500，工具结果按 callId 与调用配对，未配对的单独列出。reviewVerdicts、retrievedEvidence、whiteboxDecisionsSummary 始终为空数组，不做编造。
-- **输出与去向**：得到 `HistoryRunBundle`，交给 `generateHistoryArtifact` 走后面的生成链路。
-- **设计原因与边界异常**：只读会话里真实存在的事件，不把 reasoning 或系统注入内容混进实录；用户输入只作为 goal，不充当 runId，避免特殊字符导致 runId 校验失败；`stripOuterQuotes` 兼容粘贴引号；无步骤或事件为空时明确报错。
-
-### 步骤 8：HistoryOutput 的契约校验与反编造溯源
-
-- **代码定位**：`lib/history.js#parseHistoryOutput@370`（`lib/history.js:370-394`）
-- **输入与触发条件**：`generateHistoryArtifact` 先 `validateHistoryRunBundle` 校验 bundle（runId/goal 至少 2 字符、checkpoint.runId 必须与 runId 一致、stepResults 每项必须有 stepId、三个数组字段类型正确），再确认 deps.chat 是函数，然后用 `buildHistoryPrompt` 构造提示词并调用 chat。
-- **具体实现机制**：`buildHistoryPrompt` 只允许模型基于可用检索证据和审查 findings 总结；它先过滤出非占位、非 generic、非 session_search 伪来源的 evidence，以及 reviewId/findingId 有效且 msg 非占位的 findings，并在提示词里列出 JSON 结构、9 条铁律和 historyMd 固定六节骨架，同时注明没有任何来源时 memoryCandidates 必须为空。模型返回先经 `normalizeChatText`，空内容报错；`parseHistoryOutput` 从纯 JSON 中解析（剥 BOM、trim，不剥围栏、不截前后文本），交给 `validateHistoryOutput`：校验 runId/overallGuideMd/historyMd/summary 长度、`humanReviewed === false`、memoryCandidates 每张卡走 `validateKnowledgeCardDraft`（type 枚举、必填非空非占位、origin 枚举、强制 `human_reviewed === false`、`status === 'candidate'`），以及可选 packDraft 的完整结构；然后检查输出 runId 与输入一致、每张卡 origin 必须为 `ai_history`。之后 `buildSourceIndex` 用归一化空白后的 source 建索引，来源内容只登记提示词里实际展示过的字段（证据的 content/title、finding 的 msg/hint），再逐张检查：没有来源却出现候选卡直接报错，每张卡的 source 必须命中索引，evidence 至少 2 字符且必须是该来源原文的连续子串，否则抛 `ERR_HISTORY_UNTRACEABLE_CANDIDATE`。
-- **输出与去向**：通过全部校验后返回 `HistoryOutput`；工具入口用 `toLosslessJson` 序列化后再 JSON.stringify，槽位入口直接返回对象。
-- **设计原因与边界异常**：提示词、解析、契约、溯源四层都 fail-closed，任何一步不合格都抛错不返回半成品；source 索引只登记模型见过的原文，避免模型引用它从未见过的 finding 附加字段；`normalizeChatText` 把宿主直接返回对象的情况统一拉回 JSON 字符串再校验。
-
-### 步骤 9：候选写回守卫与旁挂接口
-
-- **代码定位**：`lib/contracts.js#createGuardedMemorySink@383`（`lib/contracts.js:383-442`）
-- **输入与触发条件**：外部调用 `createCandidatePushService(innerSink)` 得到候选推送服务后，按 runId 传入知识卡草稿数组。
-- **具体实现机制**：`createCandidatePushService` 先用 `createGuardedMemorySink` 包住传入 sink；在调用底层 `pushCandidates` 前，用 `toMemoryDomainCandidatePayload` 把每张卡转成 memory-domain 载荷：校验 runId 符合安全字符集且不含 `..`，再走 `validateKnowledgeCardDraft`，把 `origin/scope/part/review/finding` 编码进 content 的溯源元数据行，global 作用域的卡在标题前加 `[建议全局]`，status 固定 candidate。守卫层校验 runId 与 drafts 类型，按 runId 在内存 Map 中维护已见集合，按 id 或 `origin:reviewId:findingId:title` 去重；任一条校验失败或底层 sink 抛错时，回滚本次新加入的去重键并重新抛出，全部成功时返回 `{saved, deduped}`。
-- **输出与去向**：字段载荷交给注入的 innerSink；客户端侧由 `client.js` 的 `apply` 监听 `command/executed`（只认 `h` 命令）并确保订阅 session eventSource，`handleWindow` 按 seq 增量处理 `ai-history/interpret-status` 事件，`emitStatusNotice` 按 stage/kind 生成去重键后调会话 input 的 notify 展示。
-- **设计原因与边界异常**：守卫把“AI 永不直接入正式库”落成代码硬约束，并在批内和跨调用两个层面幂等；失败回滚避免脏去重状态；客户端 fail-open，订阅或通知失败不影响主流程，初始订阅以当前快照最大 seq 为水位，避免把历史完成事件重新弹出来。
+- **代码定位**：`index.js#publishInterpretStatus@372`（`index.js:372-388`）
+- **输入与触发条件**：`/h` 的 started/completed 各阶段由进度写入器包装后调用，发前先用 `sessionIdOf` 按 `session.id`/`sessionId`/`header.id`/`meta.id` 取会话 id。
+- **具体实现机制**：按 sid 在模块级 Map 里取或建 `{seq, items}`，追加 `{seq:++seq, time, ...data}`（含 jobId/stage/kind/text/outputPath）；items 超过 50 条 shift 最旧，会话表超过 200 个则删最早插入的 key；无 sid 直接返回 false。读取侧 `readInterpretStatus` 在 since 缺省/非法时返回空 items 且 nextSeq 取最近一条 `stage==='started'` 的 seq（让本次轮询跳过历史与本次 started，又不会漏掉其间抢先落盘的 completed），since 为数字时过滤 `seq > since`、nextSeq 取当前最大 seq（`index.js#readInterpretStatus@396`（`index.js:396-415`））。HTTP 侧把 `/api`、`/ai-history` 前缀逐层剥掉，只认 `/status`，否则 404；缓存头 no-store；异常回 500 JSON（`index.js#handleInterpretStatusRequest@418`（`index.js:418-441`））。客户端侧在 `command/executed` 里只认 `name==='h'`，调 `emitStatusNotice` 按 stage/kind 组织文案并用 `claimNotice` 去重（容量 500），只有文本含“已开始后台生成”或“已把任务交给当前会话的执行 AI”才启动轮询；`pollOnce` 每 1500ms 拉一次、用 nextSeq 更新游标、遇 completed 停止、总时长上限 50 分钟（`client.js#emitStatusNotice@73`（`client.js:73-103`）、`client.js#pollOnce@133`（`client.js:133-174`））。
+- **输出与去向**：进程内状态流与浏览器端输入框上方的 `notify('info', …)` 提示，文案为“写入完成：…”或“写入失败：…”。
+- **设计原因与边界异常**：依据 index.js 行处注释，状态只放进程内内存而不写 session 日志，是因为当前 harness 的会话恢复器不认未知事件类型，会拒绝解析整份日志导致会话再也打不开；服务端 emit 的 `command/executed` 又到不了浏览器，只能靠客户端轮询。fetch 失败、body `ok:false`、超时都会静默停止轮询，不阻塞用户输入。
 
 ## 5. 我没把握 / 在猜的地方
 
-1. **重要性打分的具体权重**：`lib/code-importance.js` 只读取到前 37 行，我能看到代码/文档扩展名集合和入口名集合，也知道 `file-interpret.js` 注释说会参考入口、被引用次数、体量、类别和深度，但具体加减权看不到。若我猜错，第 3 节对排序和按预算分配的说法会失准；入口调用链本身不受影响。
-2. **任务模式 45 分钟超时与“同键顶掉旧任务”**：`startTaskReportJob` 里明确有同 key 旧任务被清 timer 删除的逻辑，超时也只看从待收尾表移除并报错。我不确定这是否是有意接受“同一会话同一时刻只保留一个未收尾任务”，还是另有宿主层约定；如果实际存在并行任务场景，第 6 节任务模式时序要修正。
-3. **`lib/llm.js` 的默认网关行为**：文件只读到第 41 行，只能确认默认端口、默认模型、超时、API key 读取顺序，`createGatewayChat` 的真实错误处理（是否重试、超时如何抛）看不到。如果默认路径失败方式与我描述不同，会影响“未注入 chat 时网关回退”那一环的失败表现，但不影响注入 chat 的主链路。
-4. **`lib/file-interpret.js` 末尾**：只读取到 907/913 行，`generateFileInterpretation` 结尾被截断，不确定它是否还做了 signal 透传或额外错误包装。若它另有行为，只影响程序化调用入口，不影响 `/h` 命令这条主链路。
-5. **`docs/*.cjs` 与目录树中的目标文档**：三个校验脚本都引用 `ai-history.logic.interpret.md`，但目标快照目录树里没有这份文档。我怀疑它可能未随快照提供，或由使用者在仓库根目录生成；如果它确实不存在，这些脚本只是维护者自检工具，不参与运行时，也不应被当作主链路的一部分。
+1. **`lib/code-importance.js` 的评分与预算公式我看不到实现**。怀疑线索：该文件只读取到前 37 行（仅常量与 `isCodeFile` 开头），而 `scoreFiles`、`allocateCharBudget`、`countIncomingReferences`、`extractSymbols` 都在被 import 与调用，具体权重只能从文件名与注释推测。如果猜错，影响步骤 4 的选取结果与 coverage 里的 score 语义——“入口文件、被引用次数多优先”我只知道有调用，不知道倍数。
+2. **改动量阈值判据的实际实现没读到**。怀疑线索：`lib/interpret-delta.js` 只读取到前 36 行，只看到 `DEFAULT_DELTA_THRESHOLDS`（100 行 / 0.2 / 3 个补丁）与文件头注释列出的五条判据，`decideInterpretOutput` 的实现完全不在已读范围内。如果注释与实现不一致，任务模式下“落成新基线还是单开补丁”的结论会出错，进而影响清理旧补丁链的时机。
+3. **`isTurnEndEvent` 把 `data.reason.kind==='completed'` 也算作一轮结束**。怀疑线索：注释说这是为了与 workflow-engine execute-agent 同口径，但代码没有区分事件类型，任何带该字段的事件都会触发 `findTaskReportJob` 去收尾。如果某次会话里这类事件不止一次触发，任务模式的核验时机会提前，草稿还没写完就报 `ERR_HISTORY_TASK_REPORT_MISSING`。
+4. **`lib/contracts.js` 的 `validateHistoryOutput` 未读到**。怀疑线索：该文件被截断到前 211 行（`SAFE_RUN_ID_RE` 中途），而 `historyMd` 的固定六节结构、`humanReviewed:false` 是契约硬校验还是仅提示词约束，我只能从 `lib/history.js` 的额外检查与提示词反推。如果实际校验更松或更严，`generateHistoryArtifact` 的 fail-closed 边界就与我理解的不同。
+5. **`executeHistoryCommand` 不在符号索引里，我对它的理解只能从 `index.js` 的可见段落拼**。怀疑线索：commands 的 handler 传了 `{ pendingTaskReports }` 给分发函数，但任务模式里 `agent.steer` 失败、超时清理、以及同一会话新任务顶掉旧任务的分支我只能读到任务启动侧，看不到分发函数中是否还有额外兜底。若我漏了什么，任务模式在异常会话里可能留下未清理的 `pendingTaskReports` 表项或超时定时器。
 
 ## 6. 补充参考（数据流、配置与使用边界）
 
-- **配置**：`enabled` 控制是否装配；`chat` 函数注入优先于默认网关；`gateway=false` 且无注入时抛 `ERR_HISTORY_NO_CHAT`；网关可覆盖 `baseUrl`、`apiKeyFile`、`apiKey`、`historyModel`、`historyTimeoutMs`（`index.js:56-78`）。
-- **数据流**：会话事件 →（`buildHistoryBundleFromEvents`）→ `HistoryRunBundle` → `generateHistoryArtifact` → `HistoryOutput`；或 `/h <路径/任务>` → 快照 → prompt → 模型文本 → 锚点解析/引文核验 → `.interpret.md` + `.slices.json`（失败写 `.error.txt`）。
-- **使用方式**：`ai_history` 工具供模型自选调用；workflow-engine 通过 history 槽位调用；`/h` 三模式分别做会话实录、事后解读、任务自述；WorkBuddy 侧通过 `skills/ai-history` 技能和 `scripts/bridge.mjs` 子命令复用同一套核心库。
-- **边界与注意事项**：快照对超大目录有候选数、树展示、读取字节、单/总字符多级截断，截断信息会写进提示词和覆盖记录；失败产物不覆盖已有有效文档；`demo/checkout` 的 README 与代码故意矛盾，是演示材料；`lib/code-importance.js`、`lib/llm.js`、`lib/file-interpret.js`、`test/run.mjs`、WorkBuddy 桥与三个 docs 脚本在本次读取中被截断，相关只读到可见部分的结论已注明。
+- **两条数据流**：会话事件 → `buildHistoryBundleFromEvents`（`lib/session-bundle.js:68-323`）→ `HistoryRunBundle` → `buildHistoryPrompt` → chat → `parseHistoryOutput` + 来源反编造核验（`lib/history.js:423-468`）→ `HistoryOutput`；或文件/目录 → snapshot → prompt → chat/执行 AI 草稿 → `verifyDocumentCitations` → `.interpret.md` + `.slices.json`。
+- **配置**：`cordis.patch.yml` 里可设 `enabled`、`historyModel`、`baseUrl`、`historyTimeoutMs`、`gateway`；未注入 `config.chat` 时回退 `lib/llm.js` 的默认网关（该文件只读取到前 41 行，可见环境变量 `DSH_OPENAI_GATEWAY_PORT`/`DSH_OPENAI_GATEWAY_API_KEY`、默认 `127.0.0.1:8326/v1` 与 `~/.dsh/openai-gateway/api-key`，其余调用细节无法确认）。
+- **使用边界**：`/h <路径>` 事后解读（同步校验、后台生成）、`/h <任务>` 由执行 AI 当场写自述（turn/end 后核验，按阈值落成基线或补丁）、裸 `/h` 生成当前会话实录；只产草稿，不写正式记忆库、不自动改 pack；引文核验只证明引用存在。WorkBuddy 侧走 `skills/ai-history/scripts/bridge.mjs`（该文件只读取到前 26 行，子命令清单依据 `skills/ai-history/references/modes.md`）。
+- **测试把手**：`waitForPendingFileInterpretations`（`index.js:789-793`）可等待后台解读与任务收尾全部落盘；`readInterpretStatus` 供脱离浏览器验证状态流。
 
 ---
 > **核验口径说明**：文中未标 `[未核验]` / `[不可见]` 的引用，仅表示本地脚本核对过该行号/符号在已读快照中真实存在；这**不代表 AI 对该代码目的或逻辑的理解正确**。请重点阅读第 1 节（AI 自述的目的）、第 2 节（AI 推演的实际运行）与第 5 节（AI 自述的存疑点）来判断它到底懂没懂。

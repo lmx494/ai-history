@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +16,7 @@ const BRIDGE = path.join(ROOT, 'skills', 'ai-history', 'scripts', 'bridge.mjs');
 const MANIFEST = path.join(ROOT, '.workbuddy-plugin', 'plugin.json');
 const SKILL = path.join(ROOT, 'skills', 'ai-history', 'SKILL.md');
 const PACKER = path.join(ROOT, 'workbuddy', 'pack.mjs');
+const SKILL_PACKER = path.join(ROOT, 'workbuddy', 'pack-skill.mjs');
 
 let passed = 0;
 const failures = [];
@@ -268,6 +270,138 @@ t('打包器：可生成自包含 WorkBuddy 包，含 package.json(type=module)�
       { encoding: 'utf8' },
     );
     assert.equal(JSON.parse(installed).mode, 'task');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+/** 最小 ZIP 读取器（解析 EOCD + 中央目录 + 本地头），与平台解压器同视角核对真实字节流。 */
+function readZipEntries(zipBuf) {
+  let eocd = -1;
+  for (let i = zipBuf.length - 22; i >= Math.max(0, zipBuf.length - 65558); i -= 1) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  assert.ok(eocd >= 0, '缺少 EOCD 记录');
+  const count = zipBuf.readUInt16LE(eocd + 10);
+  let ptr = zipBuf.readUInt32LE(eocd + 16);
+  const out = new Map();
+  for (let i = 0; i < count; i += 1) {
+    assert.equal(zipBuf.readUInt32LE(ptr), 0x02014b50, '中央目录签名错误');
+    const method = zipBuf.readUInt16LE(ptr + 10);
+    const csize = zipBuf.readUInt32LE(ptr + 20);
+    const fnlen = zipBuf.readUInt16LE(ptr + 28);
+    const extralen = zipBuf.readUInt16LE(ptr + 30);
+    const commentlen = zipBuf.readUInt16LE(ptr + 32);
+    const lho = zipBuf.readUInt32LE(ptr + 42);
+    const name = zipBuf.subarray(ptr + 46, ptr + 46 + fnlen).toString('utf8');
+    assert.equal(zipBuf.readUInt32LE(lho), 0x04034b50, '本地文件头签名错误');
+    const lFnlen = zipBuf.readUInt16LE(lho + 26);
+    const lExtralen = zipBuf.readUInt16LE(lho + 28);
+    const dataStart = lho + 30 + lFnlen + lExtralen;
+    const raw = zipBuf.subarray(dataStart, dataStart + csize);
+    out.set(name, method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw));
+    ptr += 46 + fnlen + extralen + commentlen;
+  }
+  return out;
+}
+
+t('开放平台技能 SKILL.md：市场必填 frontmatter 齐全且定位行要求主入口函数', () => {
+  const text = fs.readFileSync(SKILL, 'utf8');
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)[1];
+  for (const key of [
+    'name', 'display_name', 'display_name_en', 'description', 'description_zh',
+    'description_en', 'version', 'author',
+  ]) {
+    assert.match(fm, new RegExp(`^${key}:\\s*\\S`, 'm'), `缺少市场必填 frontmatter 字段：${key}`);
+  }
+  assert.match(fm, /^version:\s*1\.0\.0$/m, '首版 version 应为 1.0.0');
+  assert.match(fm, /^examples_zh:\r?\n(?:\s+-\s+[^\n]+\r?\n?){3}/m, 'examples_zh 至少 3 条');
+  assert.match(fm, /^examples_en:\r?\n(?:\s+-\s+[^\n]+\r?\n?){3}/m, 'examples_en 至少 3 条');
+  assert.ok(text.includes('本步骤的主入口函数'), '代码定位规则未同步「主入口函数」口径');
+});
+
+t('开放平台技能 zip 打包器：单顶层目录自包含，解压到仓库外可独立跑通桥闭环', () => {
+  const tmp = makeTmp();
+  try {
+    const zipOut = path.join(tmp, 'out', 'ai-history-skill.zip');
+    const res = JSON.parse(execFileSync(process.execPath, [SKILL_PACKER, '--out', zipOut], { encoding: 'utf8' }));
+    assert.equal(res.ok, true);
+    assert.ok(fs.existsSync(zipOut));
+    const entries = readZipEntries(fs.readFileSync(zipOut));
+    for (const must of [
+      'ai-history/SKILL.md',
+      'ai-history/scripts/bridge.mjs',
+      'ai-history/references/modes.md',
+      'ai-history/lib/file-interpret.js',
+      'ai-history/package.json',
+    ]) {
+      assert.ok(entries.has(must), `zip 缺少 ${must}`);
+    }
+    for (const key of entries.keys()) {
+      assert.ok(key === 'ai-history/' || key.startsWith('ai-history/'), `zip 含顶层目录外的条目：${key}`);
+    }
+    const innerPkg = JSON.parse(entries.get('ai-history/package.json').toString('utf8'));
+    assert.equal(innerPkg.type, 'module');
+    assert.equal(innerPkg.version, '1.0.0');
+    // 零网络代码承诺：技能 zip 内不得含 DSH 网关客户端 llm.js，其余打包 lib 也不得出现 fetch(
+    assert.ok(!entries.has('ai-history/lib/llm.js'), '技能包不应携带 llm.js 网关客户端');
+    for (const [name, data] of entries) {
+      if (name.startsWith('ai-history/lib/') && name.endsWith('.js')) {
+        assert.ok(!/\bfetch\s*\(/.test(data.toString('utf8')), `${name} 含 fetch 网络调用`);
+      }
+    }
+
+    // 解压到系统临时目录（非仓库目录），去掉 AI_HISTORY_CORE，验证只能依赖包内 lib/
+    const extractRoot = path.join(tmp, 'extracted');
+    for (const [name, data] of entries) {
+      if (name.endsWith('/')) continue;
+      const dest = path.join(extractRoot, name);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, data);
+    }
+    const skillBridge = path.join(extractRoot, 'ai-history', 'scripts', 'bridge.mjs');
+    const env = { ...process.env };
+    delete env.AI_HISTORY_CORE;
+    const runSkillBridge = (args) => JSON.parse(execFileSync(process.execPath, [skillBridge, ...args], {
+      encoding: 'utf8', cwd: extractRoot, env,
+    }));
+    assert.equal(runSkillBridge(['version']).adapter, 'workbuddy');
+    assert.equal(runSkillBridge(['parse', 'review this']).mode, 'task');
+
+    // 事后解读 prepare → finalize-posthoc 全链路
+    const projDir = path.join(extractRoot, 'sample-proj');
+    fs.mkdirSync(projDir);
+    fs.writeFileSync(path.join(projDir, 'calc.js'), 'export function add(a, b) {\n  return a + b;\n}\n');
+    const preparedJson = path.join(tmp, 'prepared.json');
+    runSkillBridge(['prepare', projDir, '--cwd', projDir, '--out', preparedJson]);
+    const prepared = JSON.parse(fs.readFileSync(preparedJson, 'utf8'));
+    assert.ok(prepared.prompt.includes('主入口函数'), 'prepare 提示词未含主入口函数要求');
+    const draft = path.join(tmp, 'draft.md');
+    fs.writeFileSync(draft, [
+      '## 1. 我理解的目的（AI 自述）',
+      '这是一个两数相加的小函数，用于计算和。',
+      '## 2. 它实际跑起来是什么样（一次运行推演）',
+      '调用方传入 a 与 b，进入 add 相加返回（`calc.js:1-3`）。',
+      '## 3. 主链路总览与模块分工',
+      '只有 calc.js 一个文件。',
+      '## 4. 逐步实现详解',
+      '### 步骤 1：相加',
+      '- **代码定位**：`calc.js#add`（`calc.js:1-3`）',
+      '- **输入与触发条件**：传入两个数 a、b',
+      '- **具体实现机制**：return a + b 返回两数之和',
+      '- **输出与去向**：返回数值给调用方',
+      '- **设计原因与边界异常**：无特殊边界，非数字按 JS 规则处理',
+      '## 5. 我没把握 / 在猜的地方',
+      '1. 不知道是否处理浮点精度问题（`calc.js:2`），猜错影响返回值精度。',
+      '2. 不知道调用方是否保证参数类型为数字（`calc.js:1`），猜错影响拼接行为。',
+      '3. 不知道是否需要负零处理（`calc.js:2`），猜错影响边界断言。',
+      '## 6. 补充参考（数据流、配置与使用边界）',
+      '纯函数，无配置。',
+    ].join('\n'));
+    const fin = runSkillBridge(['finalize-posthoc', projDir, draft, '--cwd', projDir]);
+    assert.equal(fin.ok, true, JSON.stringify(fin));
+    assert.equal(fin.verification.unverified, 0, JSON.stringify(fin.verification));
+    assert.ok(fs.existsSync(path.join(projDir, 'sample-proj.interpret.md')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

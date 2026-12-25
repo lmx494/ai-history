@@ -177,7 +177,7 @@ const SEMANTIC_CHECKS = [
   ['lib/code-importance.js', 'target = Math.min(fullLen(c), maxPerFile)', '§1 步骤2 预算按真实字符长度补满读全'],
   ['lib/citation-verify.js', '} else if (c.end > entry.lineCount) {', '§1 步骤5 [不可见] 三态判定'],
   ['index.js', "kind: 'file-interpretation'", '§1 步骤4 后台模型调用'],
-  ['index.js', "const INTERPRET_STATUS_EVENT = 'ai-history/interpret-status'", '§1 步骤4 后台进度 session 事件'],
+  ['index.js', "const STATUS_ROUTE_PATH = '/ai-history'", '§1 步骤4 后台进度状态路由'],
   ['index.js', 'snapshotEvents()', '§2 取会话事件'],
   ['lib/file-interpret.js', 'export function parseInterpretInput', '§6 任务模式输入解析三模式'],
   ['lib/file-interpret.js', 'export function resolveTaskWorkspace', '§6 任务模式工作区解析'],

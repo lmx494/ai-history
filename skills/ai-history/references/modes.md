@@ -60,7 +60,7 @@ WorkBuddy 的组件模型只有「技能 / 连接器 / 命令行工具」，没�
 | 快照 / 提示词 | `prepareFileInterpretation` | 桥 `prepare` → 同一函数 |
 | 模型 / 写作 | `config.chat` 或 `createGatewayChat`（事后）；`agent.steer` 让执行 AI 当场写（任务） | 执行 AI 本人写（两种模式都不额外调模型） |
 | 收尾核验 | `processTaskReportJob` / `finalizeFileInterpretation` | 桥 `finalize-task` / `finalize-posthoc` → 同一函数 |
-| 进度通知 | `session.append('ai-history/interpret-status')` + `client.js` | 命令即时返回 JSON 结果，由执行 AI 向用户汇报 |
+| 进度通知 | 进程内 status hub + `GET /ai-history/status` 轮询 + `client.js`（不写 session 日志） | 命令即时返回 JSON 结果，由执行 AI 向用户汇报 |
 | 机械核验产物 | `<输出>.interpret.md` + `.slices.json` / `.error.txt` | 完全相同 |
 | 核心层 | `lib/*.js` | `lib/*.js`（同一份，零改动） |
 
@@ -69,7 +69,9 @@ WorkBuddy 的组件模型只有「技能 / 连接器 / 命令行工具」，没�
 - `ERR_HISTORY_TASK_REPORT_MISSING`：任务模式下执行 AI 没写出自述草稿或草稿为空 → 写 `<输出>.error.txt`，如实告知写入失败，不得编造文档。
 - `ERR_HISTORY_EMPTY_COMPLETION` / `ERR_HISTORY_EMPTY_INTERPRETATION`：草稿为空或过短 → 不写文档。
 - `ERR_HISTORY_SLICES_WRITE_FAILED`：旁挂 `.slices.json` 写失败 → 主文档已写入，但抛出错误并留 `.slices.json.error.txt`。
-- `ERR_HISTORY_TASK_WORKSPACE_NOT_DIR`：工作区不是目录。
+- `ERR_HISTORY_TASK_CWD_MISSING`：任务模式下当前会话没有绑定工作区目录（不回退 `process.cwd()`）→ 提示先打开/选择目录，或改用 `/h <目录>`。
+- `ERR_HISTORY_TASK_WORKSPACE_NOT_FOUND`：会话绑定的工作区目录不存在 → 提示重新打开/选择该目录，或改用 `/h <目录>`。
+- `ERR_HISTORY_TASK_WORKSPACE_NOT_DIR`：会话绑定的工作区不是目录。
 - `ERR_HISTORY_BINARY_PATH` / 路径不存在：事后解读目标不可读 → 用 `error` 子命令写 `.error.txt`。
 
 ## 已知边界

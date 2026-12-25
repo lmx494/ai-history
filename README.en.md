@@ -129,7 +129,11 @@ with three usages:
      audit execution, use the run record / executor self-report);
    - **Fixed 6-section skeleton**: `1. What I understand the purpose to be (AI self-report)`
      (distinguish code facts from "I infer" intent, call out the most easily misread point) →
-     `2. What it looks like when it actually runs (one runtime trace)` → `3. Main-chain overview and
+     `2. What it looks like when it actually runs (one runtime trace)` (**a minimal route-map only**:
+     one typical main path in 3–5 beats, one sentence per beat "who → does what / hands to whom",
+     **no code references at all** and no implementation details, ≤600 Chinese chars; no skipped handoffs
+     — every artifact must be traceable to who produced it; prompt/instruction construction belongs to
+     section 4) → `3. Main-chain overview and
      module responsibilities` → `4. Step-by-step implementation details` (no function-by-function
      catalog; write input / mechanism / output / boundaries per step) → `5. Where I'm unsure / guessing`
      (3–5 concrete doubts) → `6. Additional reference`;
@@ -186,7 +190,9 @@ with three usages:
      uses a file-write tool** to write the self-report draft to
      `<workspace>/<workspaceName>.interpret.draft.md`. It does not call `config.chat`; no second model
      participates;
-   - **Fixed 6 sections and format unchanged**: purpose confession / one runtime trace / main-chain
+   - **Fixed 6 sections and format unchanged**: purpose confession / one runtime trace (minimal
+     route-map: 3–5 beats, one sentence each, **no code references**, no implementation details,
+     ≤600 Chinese chars) / main-chain
      overview / step-by-step implementation details (5 bold items per step + dual-track `code location`:
      `file#symbol` and `file:line-range`, paths relative to the current workspace, lines per the final
      files after the task) / uncertainties / additional reference;
@@ -237,10 +243,12 @@ with three usages:
   the welcome (hero) page and in the normal composer — specifically solving the issue where an empty
   session with only a command node and no active chat view hides the command card.
   - Progress mechanism: DSH's `command/executed` is a browser-local one-shot receipt (a server-side
-    `ctx.emit` cannot reach the browser), so background progress (`started` / `completed`) is written by
-    the server as a log-only session event `ai-history/interpret-status` (`session.append`, outside the
-    model context), subscribed to in real time by the client via `session.eventSource`, and merged with
-    `command/executed` deduplication so "started" and "completed" each appear once.
+    `ctx.emit` cannot reach the browser), so background progress (`started` / `completed`) is kept by
+    the server **in process memory** (never appended to the session log — custom session event types are
+    rejected by the current harness session restorer, which corrupts that session log and makes it
+    impossible to open/create), and the client polls the read-only same-origin
+    `GET /ai-history/status?session=<id>[&since=<seq>]` endpoint (registered via `ctx.webServer`) after
+    `/h`, merged with `command/executed` deduplication so "started" and "completed" each appear once.
 - Limitation: when `@deepseek-ai/dsh-commands` is not installed, registration is skipped (fail-open),
   without affecting the `ai_history` tool or the history slot.
 
@@ -403,31 +411,33 @@ on-the-spot self-report, empty = session record. The only difference is the trig
 the skill through natural language (no `/h` input-box command or browser notification), with the
 executing AI following `SKILL.md`.
 
-### Submitting to the public WorkBuddy plugin marketplace
+### Publishing on WorkBuddy (open-platform Skill zip / third-party plugin marketplace)
 
-This repository is itself a compliant WorkBuddy plugin package (manifest at
-`.workbuddy-plugin/plugin.json`, icon at `ai.workbuddy/assets/icon.svg`, skill at `skills/ai-history/`).
-Before submitting to the public marketplace, check the version number:
+Two distribution channels use different package shapes; do not mix them:
 
-- The WorkBuddy plugin version is `version` in `.workbuddy-plugin/plugin.json` (currently `1.0.0`);
-- **Only a version change triggers an update**, so bump the version after every change (patch for fixes,
-  minor for new components);
-- Submission channel and review follow the current WorkBuddy open-platform process; the package embeds
-  no secrets or external credentials.
+1. **WorkBuddy Open Platform (`open.workbuddy.cn`) — Skill**: the upload categories are Skill, Expert, Connector, and Buddy App; there is no `.workbuddy-plugin` upload entry. Use the dedicated packer to produce the official Skill zip (single top-level directory `ai-history/` containing `SKILL.md`, `scripts/`, `references/`, plus bundled core `lib/*.js` and a `{"type":"module"}` `package.json` so it runs standalone after installation):
+   ```bash
+   npm run workbuddy:pack-skill   # produces dist/ai-history-skill-1.0.0.zip
+   ```
+   - The version lives in `version` in the `skills/ai-history/SKILL.md` frontmatter (`1.0.0` initially). `SKILL.md` carries all marketplace frontmatter required by `/docs/skill` (`display_name`, `display_name_en`, `description_zh`, `description_en`, `version`, `author`, `examples_zh`, `examples_en`).
+   - Submission flow: log in to the Open Platform and finish developer verification → open Skills creation/upload → upload the zip → submit for review after parsing succeeds → click Publish once approved. Bump `version` before each update.
+   - Prerequisite for end users: Node.js `>=20` installed locally (required by the local bridge scripts).
 
-Local validation and packing commands:
+2. **Third-party plugin marketplace (zip / git market index)**: uses the `.workbuddy-plugin/plugin.json` shape:
+   - Version lives in `version` in `.workbuddy-plugin/plugin.json` (`1.0.0`); **only a version change triggers an update**.
+   - Local validation and packing commands:
 
-```bash
-# Use WorkBuddy's built-in validator (path varies by installed version)
-python "<WorkBuddy>/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/skills/plugin-creator/scripts/validate_plugin.py" .
-npm run workbuddy:pack
-```
+   ```bash
+   # Use WorkBuddy's built-in validator (path varies by installed version)
+   python "<WorkBuddy>/resources/app.asar.unpacked/resources/plugins/workbuddy-builtin/skills/plugin-creator/scripts/validate_plugin.py" .
+   npm run workbuddy:pack
+   ```
 
 ## Development
 
 ```bash
-npm test   # node test/run.mjs + node test/workbuddy-adapter.mjs, 108 offline tests, all model calls mocked, zero network
-node docs/verify-logic-claims.cjs   # 52/52 logic assertions
+npm test   # node test/run.mjs + node test/workbuddy-adapter.mjs, 111 offline tests, all model calls mocked, zero network
+node docs/verify-logic-claims.cjs   # 55/55 logic assertions
 node docs/cross-check-doc.cjs       # document anchor cross-check
 node docs/mutation-check.cjs        # 9/9 mutation checks
 ```

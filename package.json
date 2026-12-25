@@ -55,7 +55,8 @@
   ],
   "scripts": {
     "test": "node test/run.mjs && node test/workbuddy-adapter.mjs",
-    "workbuddy:pack": "node workbuddy/pack.mjs"
+    "workbuddy:pack": "node workbuddy/pack.mjs",
+    "workbuddy:pack-skill": "node workbuddy/pack-skill.mjs"
   },
   "engines": {
     "node": ">=20"

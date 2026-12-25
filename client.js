@@ -4,27 +4,25 @@
  * 原理：
  * - DSH 的 `command/executed` 是**浏览器本地事件**，只在命令 handler 返回时触发一次
  *   （服务端 ctx.emit('command/executed') 不会跨端到浏览器）。
- * - 因此 /h 后台生成完成后，服务端通过 `session.append('ai-history/interpret-status', data)`
- *   写入一条 log-only 会话事件（不进模型上下文），由宿主实时流式推送到客户端的
- *   `binding.eventSource`。
- * - 这里同时监听两条链路，并用去重键保证「开始」与「完成/失败」各只弹一次：
- *     1) `command/executed`：立即显示“AI 正在工作”（并顺手挂上 eventSource 订阅）；
- *     2) `eventSource` 中的 `ai-history/interpret-status`：stage=started / completed 更新状态。
+ * - /h 后台生成完成后，服务端把进度状态写进**进程内内存**（不写 session 日志——
+ *   自定义会话事件类型会让 harness 拒绝恢复该会话日志，导致该会话永远打不开/新建失败），
+ *   客户端在 `/h` 发起后轮询 `GET /ai-history/status?session=<id>[&since=<seq>]` 获取
+ *   started/completed 状态。
  * - 通知复用 DSH 原生 `conversation.input.for(scope).notify('info', text)`，在输入框上方
  *   持久展示（欢迎页 hero 与普通输入框 composer 均可见）。
  *
- * 纪律：fail-open；只监听 h 命令与 ai-history 自有事件；不修改会话、不触发模型。
+ * 纪律：fail-open；只监听 h 命令、只轮询 ai-history 自有只读状态接口；不修改会话、不触发模型。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-ai-history',
   factory: function () {
     var module = { exports: {} }
-    var STATUS_EVENT = 'ai-history/interpret-status'
+    var STATUS_API = '/ai-history/status'
+    var POLL_INTERVAL_MS = 1500
+    var POLL_MAX_MS = 50 * 60 * 1000
     var latest = null
     var hostCtx = null
-    var lastSeqBySession = Object.create(null)
-    var subscribedSourceBySession = Object.create(null)
-    var disposers = []
+    var pollBySession = Object.create(null)
     var notifiedKeys = Object.create(null)
     var notifiedOrder = []
 
@@ -60,7 +58,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // 同一通知键只弹一次（用于合并 command/executed 与 session 事件两条路径），并限制容量。
+    // 同一通知键只弹一次（用于合并 command/executed 与轮询状态两条路径），并限制容量。
     function claimNotice(key) {
       if (notifiedKeys[key]) return false
       notifiedKeys[key] = true
@@ -104,78 +102,82 @@ window.__ModuleLoader__.load({
       notify(sessionId, 'info', noticeText)
     }
 
-    function maxSeqOf(win) {
-      var max = -1
-      if (!win || !Array.isArray(win.entries)) return max
-      for (var i = 0; i < win.entries.length; i++) {
-        var ev = win.entries[i] && win.entries[i].event
-        if (ev && typeof ev.seq === 'number' && ev.seq > max) max = ev.seq
-      }
-      return max
-    }
+    /* ------------------------------------------------- 状态轮询（/ai-history/status） */
 
-    function handleWindow(sessionId, win) {
-      if (!win) return
-      var change = win.change
-      var list = change && (change.kind === 'append' || change.kind === 'replace')
-        ? change.entries
-        : win.entries
-      if (!Array.isArray(list) || list.length === 0) return
-      var prevSeq = typeof lastSeqBySession[sessionId] === 'number' ? lastSeqBySession[sessionId] : -1
-      var maxSeq = prevSeq
-      var pending = []
-      for (var i = 0; i < list.length; i++) {
-        var ev = list[i] && list[i].event
-        if (!ev || typeof ev.seq !== 'number' || ev.seq <= prevSeq) continue
-        if (ev.seq > maxSeq) maxSeq = ev.seq
-        if (ev.type === STATUS_EVENT) pending.push(ev.data || {})
-      }
-      lastSeqBySession[sessionId] = maxSeq
-      for (var j = 0; j < pending.length; j++) {
-        emitStatusNotice(sessionId, pending[j])
+    function stopPolling(sessionId) {
+      var st = pollBySession[sessionId]
+      if (!st) return
+      delete pollBySession[sessionId]
+      if (st.timer && typeof clearTimeout === 'function') {
+        try { clearTimeout(st.timer) } catch (e) { /* fail-open */ }
       }
     }
 
-    function resolveEventSource(sessions, sessionId) {
-      var binding = null
-      try {
-        if (typeof sessions.binding === 'function') binding = sessions.binding(sessionId)
-        else if (typeof sessions.get === 'function') binding = sessions.get(sessionId)
-      } catch (e) { binding = null }
-      if (binding) {
-        if (binding.eventSource) return binding.eventSource
-        if (binding.session && binding.session.eventSource) return binding.session.eventSource
-      }
-      try {
-        var actx = typeof sessions.scope === 'function' ? sessions.scope(sessionId) : null
-        if (actx) {
-          if (actx.eventSource) return actx.eventSource
-          if (actx.session && actx.session.eventSource) return actx.session.eventSource
-        }
-      } catch (e) { /* fail-open */ }
-      return null
+    function schedulePoll(sessionId, st) {
+      if (pollBySession[sessionId] !== st) return
+      if (typeof setTimeout !== 'function') return
+      st.timer = setTimeout(function () { pollOnce(sessionId) }, POLL_INTERVAL_MS)
     }
 
-    function ensureSessionSubscription(sessionId) {
+    function fetchStatus(sessionId, cursor) {
+      var url = STATUS_API + '?session=' + encodeURIComponent(sessionId)
+      if (typeof cursor === 'number') url += '&since=' + cursor
+      if (typeof fetch !== 'function') return null
       try {
-        var sessions = sessionsService()
-        if (!sessions || !sessionId) return false
-        var source = resolveEventSource(sessions, sessionId)
-        if (!source || typeof source.subscribe !== 'function' || typeof source.getSnapshot !== 'function') return false
-        if (subscribedSourceBySession[sessionId] === source) return true
-        // 初次挂载（或换代重挂）以当前窗口最大 seq 为水位，避免把历史完成事件当成新通知重放。
-        lastSeqBySession[sessionId] = maxSeqOf(source.getSnapshot())
-        var unsub = source.subscribe(function () {
-          try {
-            handleWindow(sessionId, source.getSnapshot())
-          } catch (e) { /* fail-open */ }
-        })
-        subscribedSourceBySession[sessionId] = source
-        if (typeof unsub === 'function') disposers.push(unsub)
-        return true
+        return fetch(url, { headers: { accept: 'application/json' } })
       } catch (e) {
-        return false
+        return null
       }
+    }
+
+    function pollOnce(sessionId) {
+      var st = pollBySession[sessionId]
+      if (!st) return
+      if (Date.now() - st.startedAt > POLL_MAX_MS) {
+        stopPolling(sessionId)
+        return
+      }
+      var pending = fetchStatus(sessionId, st.cursor)
+      if (!pending || typeof pending.then !== 'function') {
+        stopPolling(sessionId)
+        return
+      }
+      pending
+        .then(function (res) {
+          if (!res || typeof res.json !== 'function') return null
+          if (res.ok === false) return null
+          return res.json()
+        })
+        .then(function (body) {
+          if (pollBySession[sessionId] !== st) return
+          if (!body || body.ok === false) {
+            stopPolling(sessionId)
+            return
+          }
+          if (typeof body.nextSeq === 'number') st.cursor = body.nextSeq
+          var items = Array.isArray(body.items) ? body.items : []
+          var done = false
+          for (var i = 0; i < items.length; i++) {
+            var it = items[i] || {}
+            emitStatusNotice(sessionId, it)
+            if (it.stage === 'completed') done = true
+          }
+          if (done) {
+            stopPolling(sessionId)
+            return
+          }
+          schedulePoll(sessionId, st)
+        })
+        .catch(function () {
+          stopPolling(sessionId)
+        })
+    }
+
+    function ensurePolling(sessionId) {
+      if (!sessionId || pollBySession[sessionId]) return
+      var st = { cursor: null, timer: null, startedAt: Date.now() }
+      pollBySession[sessionId] = st
+      pollOnce(sessionId)
     }
 
     function apply(ctx) {
@@ -184,24 +186,30 @@ window.__ModuleLoader__.load({
         if (typeof ctx.effect === 'function') {
           ctx.effect(function () {
             return function () {
-              for (var i = 0; i < disposers.length; i++) {
-                try { disposers[i]() } catch (e) { /* ignore */ }
+              var ids = Object.keys(pollBySession)
+              for (var i = 0; i < ids.length; i++) {
+                try { stopPolling(ids[i]) } catch (e) { /* ignore */ }
               }
-              disposers = []
             }
-          }, 'ai-history: interpret status subscriptions')
+          }, 'ai-history: interpret status polling')
         }
       } catch (e) { /* fail-open */ }
       try {
         if (typeof ctx.on === 'function') {
           ctx.on('command/executed', function (sessionId, name, result) {
             if (name !== 'h') return
-            ensureSessionSubscription(sessionId)
+            var text = result && typeof result.text === 'string' ? result.text : ''
             emitStatusNotice(sessionId, {
               kind: result && result.kind === 'error' ? 'error' : 'success',
-              text: result && typeof result.text === 'string' ? result.text : undefined,
+              text: text || undefined,
               stage: result && result.stage,
             })
+            // 只有后台任务（事后解读/任务模式）才需要继续轮询完成状态；同步返回/报错不轮询。
+            var isBackground = result && result.kind !== 'error' && (
+              text.indexOf('已开始后台生成') !== -1 ||
+              text.indexOf('已把任务交给当前会话的执行 AI') !== -1
+            )
+            if (isBackground) ensurePolling(sessionId)
           })
         }
       } catch (e) { /* fail-open */ }
