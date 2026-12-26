@@ -43,7 +43,7 @@ const require = createRequire(import.meta.url);
 const PKG = require('./package.json');
 export const name = 'ai-history';
 export const version = PKG.version;
-export const inject = ['tools'];
+export const inject = ['tools', 'webServer'];
 
 const SLOT_ID = 'ai-history';
 const SLOT_KIND = 'history';
@@ -209,17 +209,15 @@ export function apply(ctx, config) {
         { kind: 'prefix', path: STATUS_ROUTE_PATH, handler: handleInterpretStatusRequest },
         'ai-history: /h 进度状态 API',
       );
-      if (typeof ctx.effect === 'function') {
-        ctx.effect(
-          () => () => {
-            try {
-              disposeRoute?.();
-            } catch {
-              /* ignore dispose error */
-            }
-          },
-          'ai-history: /h status route',
-        );
+      ctx.logger?.info?.('ai-history: /ai-history/status API registered');
+      if (typeof ctx.on === 'function') {
+        ctx.on('dispose', () => {
+          try {
+            disposeRoute?.();
+          } catch {
+            /* ignore dispose error */
+          }
+        });
       }
     }
   } catch (e) {

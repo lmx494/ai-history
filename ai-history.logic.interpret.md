@@ -76,6 +76,7 @@
 | `ai_history` 工具 | 宿主同时提供 `ctx.tools.register` 和 `ctx.effect` | 跳过，插件仍能装 |
 | workflow `history` 槽位 | `ctx.inject(['workflowBus'])` | 跳过（没装 workflow-engine） |
 | `/h` 命令 | `ctx.inject(['commands'])` | 跳过（没装 dsh-commands） |
+| `/h` 进度状态路由 | 顶层 `export const inject = ['tools', 'webServer']` + `ctx.webServer.register` | 跳过注册（ctx.webServer 不可用），客户端轮询 404 后 fail-open，收不到“写入完成/失败”提示 |
 
 **为什么必须是 fail-open 而不是 fail-fast**：这个插件有三种宿主形态——独立插件、被 workflow-engine 编排的槽位零件、被别的插件当工具调用。宿主能力是**宿主的事**，不该由插件决定"你没装 X 所以我不启动"。代价是：**插件可能三条入口一条都没注册成功，却完全不报错**。所以它在 §3 的不变量里用另一条路径兜底（工具注册会走 `ctx.effect`，有可观测的日志）。
 
@@ -456,7 +457,7 @@ node docs/mutation-check.cjs
 | --- | --- |
 | **interpret 正文没有逐句来源核验，且"理解正确"不可机械核验** | 机械核验只覆盖 `file:line` 与 `文件#符号` 是否真实存在。模型在**目的理解与因果推理**上的偏差，只能靠第 1/2/5 节外化出来供人对照。`slices.json` 的 `verification` 段是**定位核验账本，不是理解正确证明**（文末口径说明也已写明） |
 | 目录解读仍有上限 | 候选 200 / 总字符 150k / 单文件 60k / 非代码文件约 1200 字保底。超限被淘汰的文件会在提示词里显式告知模型"未读取，无法确认"，但**模型仍可能偶尔越界断言**——以 `slices.json` 的 `coverage.candidateList` 为准 |
-| 进度通知依赖加载目录同步 | 完成通知走进程内 status hub → `/ai-history/status` 轮询；若宿主加载的是拷贝目录而非软链（如 `~/.dsh/local-plugins/dsh-ai-history`），只改仓库不同步拷贝并重启 DSH，客户端跑的仍是旧代码；宿主无 `webServer` 或未注册路由时轮询失败即停（fail-open，不弹完成提示） |
+| 进度通知依赖加载目录同步 | 完成通知走进程内 status hub → `/ai-history/status` 轮询；若宿主加载的是拷贝目录而非软链（如 `~/.dsh/local-plugins/dsh-ai-history`），只改仓库不同步拷贝并重启 DSH，客户端跑的仍是旧代码；顶层 `inject` 未声明 `webServer`（`ctx.webServer` 为 undefined 会静默跳过注册）、宿主无 `webServer` 或路由注册失败时轮询失败即停（fail-open，不弹完成提示） |
 | `overallGuideMd` / `historyMd` / `summary` / `packDraft` 无来源核验 | 主线 B 只有**知识卡**做了可溯源检查；这几块靠 `humanReviewed: false` 挡在人审之前 |
 | 引用证据标题 ≠ 引用正文 | 提示词展示过的 `title` 允许被引用，人工审核时留意 |
 | 取消会话不会中断后台生成 | `invocation.signal` 未透传（§1 步骤 4） |

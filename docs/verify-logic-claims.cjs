@@ -587,6 +587,7 @@ check('@§1 步骤4 后台进度走进程内 status hub + /ai-history/status 轮
   assert(hub.includes('interpretStatusHub'), '缺少进程内 status hub');
   assert(server.includes('handleInterpretStatusRequest'), '缺少 /ai-history/status HTTP 处理器');
   assert(server.includes('ctx.webServer.register('), '未注册 webServer 状态路由');
+  assert(server.includes("export const inject = ['tools', 'webServer']"), 'webServer 未加入 inject（ctx.webServer 不可用会导致路由注册被跳过）');
   const exec = functionSource('index.js', 'executeHistoryCommand');
   assert(exec.includes('makeNotifyStatus(') && exec.includes("'completed'"), '后台命令未复用统一进度写入器或未写入 completed 阶段');
   const client = srcText('client.js');

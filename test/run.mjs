@@ -15,7 +15,7 @@ import {
   createCandidatePushService,
 } from '../lib/history.js';
 import { validateHistoryOutput } from '../lib/contracts.js';
-import { apply, waitForPendingFileInterpretations, readInterpretStatus } from '../index.js';
+import { apply, inject as pluginInject, waitForPendingFileInterpretations, readInterpretStatus } from '../index.js';
 import { stripOuterQuotes } from '../lib/session-bundle.js';
 import {
   prepareFileInterpretation,
@@ -2020,6 +2020,8 @@ t('/h 后台进度经进程内 status hub 发布（不写 session 日志），st
 });
 
 t('/ai-history/status 只读 HTTP 路由：注册在 /ai-history 前缀，按 session 返回状态 JSON', async () => {
+  assert.ok(Array.from(pluginInject || []).includes('webServer'), 'inject 必须声明 webServer，否则 ctx.webServer 不可用、路由注册被跳过');
+  assert.ok(Array.from(pluginInject || []).includes('tools'), 'inject 必须保留 tools');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-route-'));
   try {
     const file = path.join(dir, 'ok.js');
@@ -2603,6 +2605,24 @@ t('delta：countChangedCoreLines 按 diff 增改行数（含删含增）统计',
   const r2 = countChangedCoreLines({}, { 'a.js': ['x', 'y'], 'b.js': ['z'] });
   assert.equal(r2.total, 3);
   assert.equal(countChangedCoreLines({}, {}).total, 0);
+});
+
+t('delta/快照：.kilo/worktrees 等工具工作树不计入核心指纹与快照文件', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-history-kilo-ignore-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'main.js'), 'export function main() { return 1; }\n');
+    const kiloDir = path.join(dir, '.kilo', 'worktrees', 'wt1');
+    fs.mkdirSync(kiloDir, { recursive: true });
+    for (let i = 0; i < 30; i++) {
+      fs.writeFileSync(path.join(kiloDir, `copy${i}.js`), 'export function main() { return 2; }\n');
+    }
+    const fp = snapshotCoreFingerprint(dir);
+    assert.deepEqual(Object.keys(fp), ['main.js']);
+    const snap = prepareFileInterpretation(dir, dir).snapshot;
+    assert.ok(snap.files.every((f) => !f.relative.startsWith('.kilo/')), '快照不应包含 .kilo 内文件');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 t('delta：classifyInterpretDelta 满足任一 full 条件即 full，否则 patch；semanticMajor 只升级不降级', () => {
